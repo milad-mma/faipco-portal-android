@@ -18,6 +18,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -27,6 +29,7 @@ import java.util.concurrent.TimeUnit
  */
 object Work {
     private val network = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+    private val featureSettingsMutex = Mutex()
 
     /**
      * ارسال صف ورود/خروج. فاصله‌ی تلاش دوباره خطی (۳۰، ۶۰، ۹۰ ثانیه، ...) است، نه نمایی: روی Wi-Fi بدون اینترنت (محیط
@@ -111,11 +114,35 @@ object Work {
         WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("watch", ExistingPeriodicWorkPolicy.KEEP, watch)
     }
 
-    /** قابلیت در پرتال خاموش شد: وضعیت ذخیره و محدوده‌ها/مراقبت شبکه برداشته می‌شوند. */
-    suspend fun featureTurnedOff(ctx: Context) {
-        Prefs.setFeatureEnabled(ctx, false)
-        GeofenceController.clear(ctx)
+    /** Both background checks and the setup screen use the same fetch/cache/master-toggle path. */
+    suspend fun refreshFeatureSettings(ctx: Context): FeatureSettings? = withContext(Dispatchers.IO) {
+        featureSettingsMutex.withLock {
+            val settings = Api.featureSettings()
+            applyFeatureSettingsLocked(ctx, settings)
+            settings
+        }
     }
+
+    suspend fun applyFeatureSettings(ctx: Context, settings: FeatureSettings?) = withContext(Dispatchers.IO) {
+        featureSettingsMutex.withLock {
+            applyFeatureSettingsLocked(ctx, settings)
+        }
+    }
+
+    private suspend fun applyFeatureSettingsLocked(ctx: Context, settings: FeatureSettings?) {
+        if (settings == null) return // Failed fetches never loosen or tighten saved requirements.
+        val wasEnabled = Prefs.applyFeatureSettings(ctx, settings)
+        if (!settings.enabled) {
+            GeofenceController.clear(ctx)
+        } else if (!wasEnabled && Prefs.deviceToken(ctx) != null) {
+            syncNow(ctx, forceRegister = true)
+        }
+        // Changing permission requirements alone does not alter geofence configuration,
+        // generations, queues, or genuine operating-system permission state.
+    }
+
+    /** قابلیت در پرتال خاموش شد: وضعیت ذخیره و محدوده‌ها/مراقبت شبکه برداشته می‌شوند. */
+    suspend fun featureTurnedOff(ctx: Context) = applyFeatureSettings(ctx, FeatureSettings(enabled = false))
 
     /** یک‌بار، به‌محض آنلاین بودن: وضعیت اگر عوض شده (WatchWorker بدون انتظار ۱۵ دقیقه). */
     fun reportStatusSoon(ctx: Context) {
@@ -233,8 +260,10 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             // بدون معطلی باز شود)، و بعد از ثبت محدوده‌ها دوباره اگر عوض شده
             Work.reportStatusIfChanged(ctx, token, force = true)
             val config = Api.geofences(token)
+            // An older successful response must not undo a newer master-off snapshot.
+            // Only the public feature refresh can re-enable native integration.
+            if (!Prefs.featureEnabled(ctx)) return@withContext Result.success()
             if (!DeviceRegistration.withCurrentSession(ctx, session) {
-                Prefs.setFeatureEnabled(ctx, true)
                 if (Prefs.setGeofenceConfig(ctx, config, session)) {
                     GeofenceController.apply(ctx, config, force = false, owner = session)
                 }
@@ -263,16 +292,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
 /** وضعیت کلید قابلیت اپ اندروید؛ خاموش ← محدوده‌ها و مراقبت‌ها برداشته می‌شوند، روشن شدن دوباره ← همگام‌سازی. */
 class FeatureWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val ctx = applicationContext
-        when (Api.featureEnabled()) {
-            false -> Work.featureTurnedOff(ctx)
-            true -> {
-                val wasOff = !Prefs.featureEnabled(ctx)
-                Prefs.setFeatureEnabled(ctx, true)
-                if (wasOff && Prefs.deviceToken(ctx) != null) Work.syncNow(ctx, forceRegister = true)
-            }
-            null -> Unit
-        }
+        Work.refreshFeatureSettings(applicationContext)
         Result.success()
     }
 }

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="setup_background">#0F1824</color>
+    <color name="setup_surface">#182534</color>
+    <color name="setup_text">#EEF4F9</color>
+    <color name="setup_muted">#90A0B0</color>
+    <color name="setup_primary">#4FA8DA</color>
+    <color name="setup_on_primary">#07141F</color>
+    <color name="setup_primary_soft">#1D3649</color>
+    <color name="setup_border">#364654</color>
+    <color name="setup_success">#4DBCCB</color>
+    <color name="setup_success_soft">#173D45</color>
+    <color name="setup_warning">#FBBF24</color>
+    <color name="setup_warning_soft">#3B3223</color>
+    <color name="setup_error">#F0798A</color>
+    <color name="setup_error_soft">#432B36</color>
+    <color name="setup_ripple">#334FA8DA</color>
+    <color name="setup_gradient_start">#185E95</color>
+    <color name="setup_gradient_end">#2E84AA</color>
+</resources>

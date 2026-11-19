@@ -12,6 +12,7 @@ import androidx.core.location.LocationManagerCompat
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import org.json.JSONObject
+import java.util.Locale
 
 /** وضعیت دسترسی‌ها و سرویس‌های گوشی؛ همان چیزی که به سرور گزارش می‌شود. */
 object DeviceState {
@@ -46,9 +47,33 @@ object DeviceState {
     fun locationReady(ctx: Context): Boolean =
         fineLocation(ctx) && backgroundLocation(ctx) && locationEnabled(ctx)
 
-    /** اعلان همچنان الزامی است؛ الزام موقعیت برای بازکردن پرتال با گزینه ساخت کنترل می‌شود. */
-    fun requiredGranted(ctx: Context): Boolean = requiredGranted(ctx, BuildConfig.REQUIRE_LOCATION_ON_ENTRY)
+    /** Entry policy does not alter OS grants or the truthful status payload below. */
+    fun requiredGranted(ctx: Context): Boolean = PermissionPolicy.current(ctx).required.all {
+        !applicable(ctx, it) || permissionGranted(ctx, it)
+    }
 
+    fun applicable(ctx: Context, permission: AppPermission): Boolean = when (permission) {
+        AppPermission.BACKGROUND_LOCATION -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        AppPermission.AUTOSTART -> needsAutostart()
+        else -> true
+    }
+
+    /** AUTOSTART is a self-confirmation, not a verified operating-system permission. */
+    fun permissionGranted(ctx: Context, permission: AppPermission): Boolean = when (permission) {
+        AppPermission.FINE_LOCATION -> fineLocation(ctx)
+        AppPermission.BACKGROUND_LOCATION -> backgroundLocation(ctx)
+        AppPermission.LOCATION_ENABLED -> locationEnabled(ctx)
+        AppPermission.NOTIFICATIONS -> notifications(ctx)
+        AppPermission.BATTERY_UNRESTRICTED -> batteryUnrestricted(ctx)
+        AppPermission.AUTOSTART -> Prefs.autostartConfirmed(ctx)
+    }
+
+    fun needsAutostart(manufacturer: String = Build.MANUFACTURER ?: ""): Boolean {
+        val name = manufacturer.lowercase(Locale.ROOT)
+        return listOf("xiaomi", "redmi", "poco", "huawei", "honor", "oppo", "vivo", "realme").any { name.contains(it) }
+    }
+
+    /** Compatibility for the previous single build option and its regression tests. */
     internal fun requiredGranted(ctx: Context, requireLocationOnEntry: Boolean): Boolean =
         notifications(ctx) && (!requireLocationOnEntry || locationReady(ctx))
 

@@ -51,6 +51,7 @@ object Prefs {
     private const val SECURE = "faipco_secure"
     // Always acquire authLock before queueLock when both are needed.
     private val authLock = Any()
+    private val featureLock = Any()
     private const val QUEUE_OWNER = "_faipco_device_id"
 
     private fun SharedPreferences.Editor.commitOrThrow() {
@@ -141,10 +142,46 @@ object Prefs {
      * آخرین وضعیت شناخته‌شده‌ی کلید قابلیت (پیش‌فرض روشن). خاموش ← اپ فقط پرتال را باز می‌کند: دسترسی نمی‌خواهد،
      * محدوده ثبت نمی‌کند و چیزی گزارش نمی‌دهد (سرور هم همه‌ی Endpointهای /mobile را 404 می‌دهد).
      */
-    fun featureEnabled(ctx: Context): Boolean = plain(ctx).getBoolean("feature_enabled", true)
+    fun featureEnabled(ctx: Context): Boolean = synchronized(featureLock) {
+        plain(ctx).getBoolean("feature_enabled", true)
+    }
 
-    fun setFeatureEnabled(ctx: Context, enabled: Boolean) {
+    fun setFeatureEnabled(ctx: Context, enabled: Boolean) = synchronized(featureLock) {
         plain(ctx).edit().putBoolean("feature_enabled", enabled).apply()
+    }
+
+    /** Portal-wide configuration is origin-bound and independent of accounts and geofence generations. */
+    fun permissionPolicy(ctx: Context): PermissionPolicy = synchronized(featureLock) {
+        val p = plain(ctx)
+        if (!p.getBoolean("feature_enabled", true)) return@synchronized PermissionPolicy.NONE
+        val cached = runCatching {
+            if (p.getString("permission_policy_origin", null) != BuildConfig.PORTAL_URL) null
+            else p.getString("permission_policy", null)?.let { PermissionPolicy.parse(JSONObject(it)) }
+        }.getOrNull()
+        cached ?: PermissionPolicy.bundled()
+    }
+
+    /** One transaction for the master switch and policy; returns the previous master state. */
+    fun applyFeatureSettings(ctx: Context, settings: FeatureSettings): Boolean = synchronized(featureLock) {
+        val p = plain(ctx)
+        val wasEnabled = p.getBoolean("feature_enabled", true)
+        val edit = p.edit().putBoolean("feature_enabled", settings.enabled)
+        when (val update = settings.permissionPolicy) {
+            PermissionPolicyUpdate.Bundled -> edit.remove("permission_policy").remove("permission_policy_origin")
+            PermissionPolicyUpdate.Preserve -> Unit
+            is PermissionPolicyUpdate.Replace -> edit
+                .putString("permission_policy", update.policy.toJson().toString())
+                .putString("permission_policy_origin", BuildConfig.PORTAL_URL)
+        }
+        edit.commitOrThrow()
+        wasEnabled
+    }
+
+    /** OEM autostart has no reliable OS grant API; this is only the user's setup confirmation. */
+    fun autostartConfirmed(ctx: Context): Boolean = plain(ctx).getBoolean("autostart_confirmed", false)
+
+    fun setAutostartConfirmed(ctx: Context, confirmed: Boolean) {
+        plain(ctx).edit().putBoolean("autostart_confirmed", confirmed).apply()
     }
 
     // ---------- راه‌اندازی اولیه و اتصال خودکار

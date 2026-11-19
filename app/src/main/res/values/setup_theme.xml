@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Faipco.Setup" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/setup_primary</item>
+        <item name="colorPrimaryDark">@color/setup_primary</item>
+        <item name="colorAccent">@color/setup_primary</item>
+        <item name="android:windowBackground">@color/setup_background</item>
+        <item name="android:colorBackground">@color/setup_surface</item>
+        <item name="android:textColorPrimary">@color/setup_text</item>
+        <item name="android:textColorSecondary">@color/setup_muted</item>
+        <item name="android:statusBarColor">@color/setup_background</item>
+        <item name="android:navigationBarColor">@color/setup_surface</item>
+        <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:fontFamily">@font/vazirmatn</item>
+    </style>
+</resources>

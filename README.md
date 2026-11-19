@@ -4,6 +4,14 @@ Private source repository: `milad-mma/faipco-portal-android` (create it first). 
 
 This revision improves automatic device linking using the **existing** portal API; it contains Android changes only. The production signing key already generated for this repository must be reused. Persian setup notes, behavior and acceptance checks are in [AUTOLINK-FA.md](AUTOLINK-FA.md).
 
+## Independent entry requirements and portal-style setup
+
+The native setup screen now uses the supplied portal's Vazirmatn font, real logo, blue/teal palette, rounded cards, RTL layout and light/dark colors. Required items and optional items are separate, each showing actual device state. Optional access is requested only by explicit user action; the primary button follows only required items. The screen follows Android's system theme, not the portal's browser-local manual theme preference.
+
+Android now supports independent required/optional policies for fine location, background location, location services, notifications, battery optimization and OEM autostart confirmation. Shipped defaults are unchanged: notifications required; all other items optional. A required background-location item implies its foreground prerequisite, which is explained in the UI. Autostart remains user confirmation only, never a verified OS grant.
+
+**The portal was not modified and does not yet have these administrative switches.** The app is prepared to accept an additive future `permission_policy` field on the existing public `/api/v1/mobile/app/latest` response. Legacy responses use bundled defaults; invalid/future-version policies or failed requests preserve the last valid configuration. Master-off overrides all native entry requirements. Independent build defaults are documented in `gradle.properties`. This controls native entry only and does not remove existing portal-side gates. See [PERMISSIONS-AND-DESIGN-FA.md](PERMISSIONS-AND-DESIGN-FA.md) for the exact future contract, dependencies, limitations and release instructions.
+
 ## Automatic attendance without notifications
 
 The app no longer displays notifications for automatic entry or exit. This covers server messages after batch uploads, the single-event fallback, delayed uploads after connectivity returns, and local offline-detection messages. Event timestamps, ownership, validation, queue acknowledgement and retry behavior remain unchanged. Server diagnostics and attendance records still work as before; this change does not grant location access or enable monitoring without its required permissions.
@@ -125,8 +133,10 @@ Attendance and connectivity queues no longer discard their oldest entries merely
 
 ## Validation of this revision
 
-On 2026-11-19, all **64 Android unit tests passed**, with no failed or skipped tests: 22 URL/protocol cases, 15 credential/queue cases, 13 monitoring identity/race cases, 9 location/notification entry-policy and status cases, and 5 waiting/retry policy cases. The new entry-policy tests run with Robolectric Android API 34 and cover both optional and restored-required location policies. `:app:assembleDebug` and `:app:minifyReleaseWithR8` also completed successfully. Local validation used Gradle 8.7, Android SDK 34/build tools 34.0.0 and OpenJDK 21 with Java/Kotlin target 17; the GitHub workflow remains on Java 17. The local test runtime required environment-specific network configuration, which is not part of the source package.
+On 2026-11-19, all **98 Android tests passed**, with no failed or skipped tests: the previous 64 regression cases, 25 new independent-policy/cache/permission-gate cases, and 9 native setup-screen layout/render/interaction cases. `:app:assembleDebug` and `:app:minifyReleaseWithR8` also completed successfully on the final source. Local validation used Gradle 8.7, Android SDK 34/build tools 34.0.0 and OpenJDK 21 with Java/Kotlin target 17; the GitHub workflow remains on Java 17. Environment-specific local network configuration is not part of the source package.
 
-After removing attendance notifications, the same 64 tests and both build tasks passed again. Source review confirmed that all three attendance notification emitters were removed, while queue/timestamp/ownership behavior, TWA delegation and its permissions were preserved. Notification behavior still needs the real-device checks in the Persian guide.
+The setup tests render actual Android views using Robolectric native graphics on API 34. Twelve PNGs covered light/dark mode, 320/360/600dp widths, 1.5×/2× text, scrolling, grouping and action callbacks. Text clipping, horizontal overflow and 48dp touch targets were checked. The light/dark onboarding examples are included in `docs/previews/`. Measured ordinary text/button-label color pairs were at least 4.5:1; the 20sp bold gradient heading exceeded 3:1. This is not a claim of full accessibility certification or physical-device testing.
+
+Source review confirmed that automatic attendance remains silent, queue/ownership behavior and TWA notifications are preserved, and late geofence responses no longer re-enable a cached master-off state. Production workflows and the private signing key were not changed.
 
 All 663 extracted portal files were compared against the supplied portal ZIP and were unchanged. This validation did not access the production signing key, sign a production APK, log into the live portal, or run the app on a physical Android device. The production APK is built and signed in the existing GitHub Actions workflow using the existing repository secrets.

@@ -6,14 +6,15 @@ import android.os.Bundle
 
 /**
  * ورود اپ (آیکون و لینک‌های پرتال): هر بار دسترسی‌های لازم بررسی می‌شود (DeviceState.requiredGranted).
- * اعلان همواره لازم است؛ موقعیت فقط وقتی REQUIRE_LOCATION_ON_ENTRY روشن باشد شرط ورود است.
+ * هر دسترسی براساس PermissionPolicy فعلی مستقل بررسی می‌شود؛ پیش‌فرض فعلی فقط اعلان را الزامی می‌کند.
  * کامل ← پرتال (MainLauncherActivity، با همان آدرس لینک اگر از لینک آمده باشد)؛ ناقص ← صفحه‌ی دسترسی‌های الزامی.
  * بدون رابط کاربری؛ بلافاصله بسته می‌شود. این تصمیم فقط مسیر ورود بومی را کنترل می‌کند.
  */
 class EntryActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // وضعیت کلید قابلیت در پس‌زمینه تازه می‌شود (برای ورود بعدی؛ SetupActivity خودش همان لحظه هم می‌پرسد)
+        // کلید اصلی و سیاست دسترسی در پس‌زمینه تازه می‌شوند؛ تصمیم این ورود از آخرین سیاست ذخیره‌شده است.
+        // SetupActivity نیز از همان مسیر مشترک تازه‌سازی استفاده می‌کند. پرتال فعلی فقط پیش‌فرض‌ها را فعال می‌کند.
         Work.checkFeatureNow(this)
         // قابلیت اپ اندروید در پرتال خاموش است ← دسترسی‌ای لازم نیست، مستقیم پرتال
         val target = if (!Prefs.featureEnabled(this) || DeviceState.requiredGranted(this)) {

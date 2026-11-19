@@ -4,21 +4,17 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Intent
-import android.graphics.Typeface
+import android.content.SharedPreferences
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.view.Gravity
-import android.view.View
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -27,12 +23,11 @@ import kotlinx.coroutines.withContext
 
 /**
  * بخش بومی اپ:
- * - حالت ورود (EXTRA_ONBOARDING): اعلان الزامی است؛ موقعیت و GPS فقط با REQUIRE_LOCATION_ON_ENTRY.
- *   در حالت موقعیت اختیاری، ورود هیچ درخواست خودکار موقعیتی نمی‌سازد. اتصال به حساب خودکار است (LinkWorker).
+ * - حالت ورود (EXTRA_ONBOARDING): فقط موارد الزامی در PermissionPolicy شرط بازکردن پرتال‌اند.
+ *   تنظیم هر دسترسی مستقل است؛ مجوز واقعی فقط با انتخاب کاربر و تأیید اندروید داده می‌شود.
  * - اتصال دستی گوشی به حساب (با کد یک‌بارمصرف از پرتال: faipco://pair?code=...) و راهنمای کامل
- *   دسترسی‌ها (faipco://setup). هر ردیف وضعیت واقعی را نشان می‌دهد؛ در حالت موقعیت اختیاری، دکمه‌ی اصلی پس از
- *   فعال‌شدن اعلان به پرتال برمی‌گردد و تنظیمات اختیاری از دکمه‌ی هر ردیف انجام می‌شوند.
- * متن توضیحی بالای صفحه همان «اطلاع‌رسانی آشکار» است که اندروید پیش از درخواست موقعیت پس‌زمینه لازم می‌داند.
+ *   دسترسی‌ها (faipco://setup). الزام سیاست و وضعیت واقعی گوشی جدا نمایش داده می‌شوند.
+ * طراحی بومی صفحه از فونت، رنگ‌ها و کارت‌های داشبورد پرتال استفاده می‌کند.
  */
 class SetupActivity : AppCompatActivity() {
 
@@ -43,19 +38,28 @@ class SetupActivity : AppCompatActivity() {
 
     private var onboarding = false
     private var onboardingFinished = false
-    private var lastStep: Step? = null
+    private var restoredOptionalExpanded: Boolean? = null
+    private enum class Step(val permission: AppPermission?) {
+        ACCOUNT(null),
+        LOCATION(AppPermission.FINE_LOCATION),
+        BACKGROUND(AppPermission.BACKGROUND_LOCATION),
+        GPS_ON(AppPermission.LOCATION_ENABLED),
+        NOTIFICATIONS(AppPermission.NOTIFICATIONS),
+        BATTERY(AppPermission.BATTERY_UNRESTRICTED),
+        AUTOSTART(AppPermission.AUTOSTART),
+    }
 
-    private enum class Step { ACCOUNT, LOCATION, BACKGROUND, GPS_ON, NOTIFICATIONS, BATTERY, AUTOSTART }
-
-    private data class Row(val title: TextView, val status: TextView, val action: Button)
-
-    private val rows = mutableMapOf<Step, Row>()
-    private lateinit var mainButton: Button
-    private lateinit var messageView: TextView
+    private lateinit var screen: SetupScreen
     private var pairing = false
     private var pairError: String? = null
 
     private val prefs by lazy { getSharedPreferences("faipco", MODE_PRIVATE) }
+    private val settingsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if ((key == "permission_policy" || key == "feature_enabled") && ::screen.isInitialized) {
+            // Always post: a SharedPreferences callback may run while the policy lock is held.
+            screen.post { if (!isFinishing && !isDestroyed) refresh() }
+        }
+    }
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -66,32 +70,45 @@ class SetupActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         onboarding = intent?.getBooleanExtra(EXTRA_ONBOARDING, false) == true
+        restoredOptionalExpanded = savedInstanceState?.getBoolean("optional_expanded")
+        val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        window.statusBarColor = ContextCompat.getColor(this, R.color.setup_background)
+        window.navigationBarColor = ContextCompat.getColor(this, R.color.setup_surface)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
         buildUi()
         handleIntent(intent)
-        if (onboarding) skipIfFeatureOff()
+        refreshSettings()
     }
 
     /**
-     * حالت الزامی: اگر کلید قابلیت اپ اندروید در پرتال خاموش است، دسترسی‌ای لازم نیست و پرتال همان لحظه باز می‌شود
-     * (EntryActivity از وضعیت ذخیره‌شده استفاده می‌کند که ممکن است هنوز تازه نشده باشد).
+     * همان مسیر مشترک FeatureWorker: سیاست نبود ← پیش‌فرض بسته؛ خطای شبکه ← تنظیم معتبر قبلی.
+     * پرتال فعلی فقط کلید اصلی را می‌دهد؛ هیچ تغییر سمت پرتال برای اجرای این نسخه لازم نیست.
      */
-    private fun skipIfFeatureOff() {
+    private fun refreshSettings() {
         lifecycleScope.launch {
-            val enabled = withContext(Dispatchers.IO) { Api.featureEnabled() } ?: return@launch
-            Prefs.setFeatureEnabled(this@SetupActivity, enabled)
-            if (enabled || onboardingFinished || isFinishing) return@launch
-            onboardingFinished = true
-            val target = intent?.getStringExtra(EXTRA_TARGET_URI)
-            if (!target.isNullOrBlank()) {
-                startActivity(
-                    Intent(this@SetupActivity, MainLauncherActivity::class.java).setData(Uri.parse(target))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
-                finish()
-            } else {
-                openPortal("/")
-            }
+            Work.refreshFeatureSettings(this@SetupActivity) ?: return@launch
+            if (onboardingFinished || isFinishing) return@launch
+            refresh()
+            if (onboarding) continueOnboarding()
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        prefs.registerOnSharedPreferenceChangeListener(settingsListener)
+    }
+
+    override fun onStop() {
+        prefs.unregisterOnSharedPreferenceChangeListener(settingsListener)
+        super.onStop()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        if (::screen.isInitialized) outState.putBoolean("optional_expanded", screen.optionalExpanded)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -101,8 +118,9 @@ class SetupActivity : AppCompatActivity() {
         if (intent.getBooleanExtra(EXTRA_ONBOARDING, false) && !onboarding) {
             onboarding = true
             onboardingFinished = false
+            restoredOptionalExpanded = null
             buildUi()
-            skipIfFeatureOff()
+            refreshSettings()
         }
         handleIntent(intent)
     }
@@ -111,22 +129,18 @@ class SetupActivity : AppCompatActivity() {
         super.onResume()
         refresh()
         // هر بار برگشت به این صفحه (مثلاً از تنظیمات گوشی): ثبت محدوده‌ها و گزارش وضعیت
-        if (Prefs.deviceToken(this) != null) Work.syncNow(this, forceRegister = false)
+        if (Prefs.featureEnabled(this) && Prefs.deviceToken(this) != null) Work.syncNow(this, forceRegister = false)
         if (onboarding) continueOnboarding()
     }
 
     // ------------------------------------------------------------------ حالت شروع (اولین اجرا)
 
-    /** مرحله‌ی بعدی را خودکار باز می‌کند وقتی مرحله‌ی قبلی انجام شد؛ همه انجام شد ← پرتال. */
+    /** پس از تکمیل موارد الزامی، پرتال باز می‌شود؛ هر درخواست تازه با انتخاب صریح کاربر است. */
     private fun continueOnboarding() {
         if (onboardingFinished || isFinishing) return
-        val next = nextMissing()
-        if (next == null) {
+        if (nextMissing() == null) {
             finishOnboarding()
-            return
         }
-        val last = lastStep
-        if (last != null && done(last) && next != last) perform(next)
     }
 
     private fun finishOnboarding() {
@@ -188,105 +202,115 @@ class SetupActivity : AppCompatActivity() {
 
     // ------------------------------------------------------------------ وضعیت هر مرحله
 
-    private fun needsAutostart(): Boolean {
-        val m = (Build.MANUFACTURER ?: "").lowercase()
-        return listOf("xiaomi", "redmi", "poco", "huawei", "honor", "oppo", "vivo", "realme").any { m.contains(it) }
+    private fun requiredForEntry(step: Step): Boolean = step.permission?.let {
+        PermissionPolicy.current(this).isRequired(it) && DeviceState.applicable(this, it)
+    } ?: false
+
+    private fun applicable(step: Step): Boolean = when {
+        !Prefs.featureEnabled(this) -> false
+        step == Step.ACCOUNT -> !onboarding
+        else -> step.permission?.let { DeviceState.applicable(this, it) } == true
     }
 
-    private fun requiredForEntry(step: Step): Boolean = when (step) {
-        Step.LOCATION, Step.GPS_ON -> BuildConfig.REQUIRE_LOCATION_ON_ENTRY
-        Step.BACKGROUND -> BuildConfig.REQUIRE_LOCATION_ON_ENTRY && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-        Step.NOTIFICATIONS -> true
-        else -> false
-    }
-
-    private fun optionalLocation(step: Step): Boolean = !BuildConfig.REQUIRE_LOCATION_ON_ENTRY && when (step) {
-        Step.LOCATION, Step.BACKGROUND, Step.GPS_ON -> true
-        else -> false
-    }
-
-    private fun applicable(step: Step): Boolean = if (onboarding) {
-        requiredForEntry(step)
-    } else when (step) {
-        Step.BACKGROUND -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-        Step.NOTIFICATIONS -> true
-        Step.AUTOSTART -> needsAutostart()
-        else -> true
-    }
-
-    private fun done(step: Step): Boolean = when (step) {
-        Step.ACCOUNT -> Prefs.deviceToken(this) != null
-        Step.LOCATION -> DeviceState.fineLocation(this)
-        Step.BACKGROUND -> DeviceState.backgroundLocation(this)
-        Step.GPS_ON -> DeviceState.locationEnabled(this)
-        Step.NOTIFICATIONS -> DeviceState.notifications(this)
-        Step.BATTERY -> DeviceState.batteryUnrestricted(this)
-        Step.AUTOSTART -> prefs.getBoolean("autostart_confirmed", false)
-    }
+    private fun done(step: Step): Boolean = step.permission?.let {
+        DeviceState.permissionGranted(this, it)
+    } ?: (Prefs.deviceToken(this) != null)
 
     private fun nextMissing(): Step? = Step.values().firstOrNull {
-        // Manual setup keeps all individual controls. In optional mode its main action
-        // returns to the portal as soon as entry requirements (notifications) are satisfied.
-        applicable(it) && !done(it) && (onboarding || BuildConfig.REQUIRE_LOCATION_ON_ENTRY || requiredForEntry(it))
+        applicable(it) && requiredForEntry(it) && !done(it)
     }
 
-    @SuppressLint("SetTextI18n")
+    private fun rowModel(step: Step): SetupRowModel {
+        val required = requiredForEntry(step)
+        val granted = done(step)
+        val detail = when (step) {
+            Step.ACCOUNT -> Triple("اتصال به حساب", "گوشی پس از ورود به پرتال، خودکار به حساب شما متصل می‌شود.", R.drawable.ic_setup_account)
+            Step.LOCATION -> Triple("موقعیت دقیق", "برای تشخیص حضور در محدودهٔ محل کار.", R.drawable.ic_setup_location)
+            Step.BACKGROUND -> Triple("موقعیت در پس‌زمینه", "برای تشخیص ورود و خروج، حتی وقتی اپ بسته است.", R.drawable.ic_setup_background)
+            Step.GPS_ON -> Triple("موقعیت‌یاب گوشی", "برای شناسایی محدودهٔ محل کار، موقعیت‌یاب را روشن کنید.", R.drawable.ic_setup_gps)
+            Step.NOTIFICATIONS -> Triple("اعلان‌های پرتال", "برای دریافت اطلاعیه‌ها، نامه‌ها و پیام‌های پرتال.", R.drawable.ic_setup_notification)
+            Step.BATTERY -> Triple("فعالیت بدون محدودیت باتری", "برای کاهش توقف کارهای پس‌زمینه توسط گوشی.", R.drawable.ic_setup_battery)
+            Step.AUTOSTART -> Triple("اجرای خودکار", "تنظیم مخصوص بعضی گوشی‌ها؛ وضعیت آن با تأیید شما ثبت می‌شود.", R.drawable.ic_setup_autostart)
+        }
+        val description = detail.second + if (step.permission?.let { PermissionPolicy.current(this).isRequiredByDependency(it) } == true) {
+            " این دسترسی پیش‌نیاز موقعیت پس‌زمینه است."
+        } else ""
+        val status = when {
+            step == Step.ACCOUNT && pairing -> "در حال اتصال…"
+            step == Step.ACCOUNT && pairError != null -> pairError!!
+            step == Step.ACCOUNT && granted -> "گوشی متصل است"
+            step == Step.ACCOUNT -> "پس از ورود به حساب متصل می‌شود"
+            step == Step.AUTOSTART && granted -> "تأییدشده توسط شما"
+            granted -> "فعال است"
+            required -> "نیاز به فعال‌سازی"
+            else -> "فعال نشده"
+        }
+        return SetupRowModel(
+            key = step.name,
+            title = detail.first,
+            description = description,
+            status = status,
+            tone = when {
+                step == Step.ACCOUNT && pairError != null -> SetupTone.ERROR
+                granted -> SetupTone.SUCCESS
+                required -> SetupTone.WARNING
+                else -> SetupTone.NEUTRAL
+            },
+            required = required,
+            icon = detail.third,
+            actionLabel = when (step) {
+                Step.ACCOUNT -> "بررسی اتصال در پرتال"
+                Step.GPS_ON -> "بازکردن تنظیمات موقعیت"
+                Step.BATTERY -> "تنظیم باتری"
+                Step.AUTOSTART -> "بررسی اجرای خودکار"
+                else -> "فعال‌کردن"
+            },
+            actionable = !granted && !(step == Step.ACCOUNT && pairing),
+            requirementLabel = if (step == Step.ACCOUNT) "خودکار" else if (required) "الزامی" else "اختیاری",
+        )
+    }
+
     private fun refresh() {
-        for ((step, row) in rows) {
-            val visible = applicable(step)
-            (row.title.parent as View).visibility = if (visible) View.VISIBLE else View.GONE
-            if (!visible) continue
-            val ok = done(step)
-            row.status.text = when {
-                step == Step.ACCOUNT && pairing -> "در حال اتصال…"
-                step == Step.ACCOUNT && pairError != null -> pairError
-                ok -> "✓ انجام شد"
-                optionalLocation(step) -> "اختیاری؛ فعال نیست"
-                else -> "انجام نشده"
-            }
-            row.status.setTextColor(
-                ContextCompat.getColor(this, when {
-                    ok -> R.color.ok
-                    step == Step.ACCOUNT && pairError != null -> R.color.bad
-                    optionalLocation(step) -> R.color.muted
-                    else -> R.color.warn
-                })
-            )
-            row.action.visibility = if (ok || (step == Step.ACCOUNT && pairing)) View.GONE else View.VISIBLE
-        }
+        val enabled = Prefs.featureEnabled(this)
         val missing = nextMissing()
-        mainButton.text = when {
-            missing == null -> if (onboarding) "ورود به پرتال" else "بازگشت به پرتال"
-            !BuildConfig.REQUIRE_LOCATION_ON_ENTRY && missing == Step.NOTIFICATIONS -> "فعال‌کردن اعلان"
-            else -> "ادامه"
-        }
+        val models = Step.values().filter { it != Step.ACCOUNT && applicable(it) }.map(::rowModel)
         val held = Prefs.heldEventCount(this)
-        messageView.text = when {
-            held > 0 -> "$held رویداد ارسال‌نشده از اتصال قبلی در این گوشی نگهداری شده و برای حساب فعلی ارسال نمی‌شود؛ با پشتیبانی هماهنگ کنید."
-            !BuildConfig.REQUIRE_LOCATION_ON_ENTRY && missing != null ->
-                "برای ادامه، اجازه‌ی اعلان را فعال کنید. موقعیت در مسیر ورود اپ اختیاری است."
-            !BuildConfig.REQUIRE_LOCATION_ON_ENTRY -> {
-                val connection = if (Prefs.deviceToken(this) == null) {
-                    "اجازه‌ی اعلان فعال است. پرتال را باز کنید؛ اتصال گوشی پس از ورود به حساب خودکار انجام می‌شود."
-                } else {
-                    "گوشی متصل است و اجازه‌ی اعلان فعال است؛ می‌توانید به پرتال برگردید."
-                }
-                connection + if (DeviceState.locationReady(this)) {
-                    " وضعیت ثبت خودکار پس از همگام‌سازی با پرتال به‌روز می‌شود."
-                } else {
-                    " ثبت خودکار ورود و خروج هنوز از نظر دسترسی موقعیت و روشن بودن موقعیت‌یاب آماده نیست."
-                }
-            }
-            missing == null && Prefs.deviceToken(this) == null -> "دسترسی‌ها آماده است. وارد پرتال شوید؛ اتصال گوشی به حساب شما خودکار انجام می‌شود."
-            missing == null -> "گوشی متصل است و دسترسی‌ها آماده‌اند. وضعیت ثبت خودکار پس از همگام‌سازی با پرتال به‌روز می‌شود."
-            else -> ""
-        }
+        screen.render(SetupScreenState(
+            summary = when {
+                !enabled -> "پرتال آمادهٔ استفاده است"
+                missing != null -> "تکمیل دسترسی‌های لازم"
+                else -> "دسترسی‌های لازم آماده‌اند"
+            },
+            explanation = when {
+                !enabled -> "امکانات اختصاصی اندروید فعلاً غیرفعال است؛ می‌توانید وارد پرتال شوید."
+                missing != null -> "موارد دارای برچسب «الزامی» را فعال کنید. دسترسی‌های اختیاری را می‌توانید بعداً تنظیم کنید."
+                Prefs.deviceToken(this) == null -> "وارد حساب پرتال شوید؛ اتصال این گوشی به حساب شما خودکار انجام می‌شود."
+                else -> "گوشی به حساب شما متصل است. می‌توانید به پرتال برگردید یا دسترسی‌های اختیاری را بررسی کنید."
+            },
+            rows = models,
+            account = if (applicable(Step.ACCOUNT)) rowModel(Step.ACCOUNT) else null,
+            primaryLabel = when (missing) {
+                Step.LOCATION -> "فعال‌کردن موقعیت دقیق"
+                Step.BACKGROUND -> "فعال‌کردن موقعیت پس‌زمینه"
+                Step.GPS_ON -> "روشن‌کردن موقعیت‌یاب"
+                Step.NOTIFICATIONS -> "فعال‌کردن اعلان‌های پرتال"
+                Step.BATTERY -> "تنظیم دسترسی باتری"
+                Step.AUTOSTART -> "بررسی اجرای خودکار"
+                else -> if (onboarding) "ورود به پرتال" else "بازگشت به پرتال"
+            },
+            footer = when {
+                !enabled -> ""
+                missing != null -> "برای ادامه، دسترسی مشخص‌شده را بررسی کنید."
+                else -> "دسترسی‌های اختیاری مانع ورود به پرتال نیستند."
+            },
+            warning = if (held > 0) "$held رویداد ارسال‌نشده از اتصال قبلی در این گوشی نگهداری شده و برای حساب فعلی ارسال نمی‌شود؛ با پشتیبانی هماهنگ کنید." else null,
+            locationDisclosure = enabled,
+        ))
     }
 
     // ------------------------------------------------------------------ انجام هر مرحله
 
     private fun perform(step: Step) {
-        lastStep = step
         when (step) {
             Step.ACCOUNT -> openPortal("/mobile-app")
             Step.LOCATION -> requestLocation()
@@ -321,15 +345,16 @@ class SetupActivity : AppCompatActivity() {
                     "(Allow all the time) را انتخاب کنید و برگردید."
             )
             .setPositiveButton("باشه") { _, _ ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    if (shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_BACKGROUND_LOCATION) ||
-                        Build.VERSION.SDK_INT == Build.VERSION_CODES.Q ||
-                        !prefs.getBoolean("bg_asked", false)
-                    ) {
-                        prefs.edit().putBoolean("bg_asked", true).apply()
-                        permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
-                    } else {
-                        openAppSettings()
+                when {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> openAppSettings()
+                    Build.VERSION.SDK_INT == Build.VERSION_CODES.Q -> {
+                        val asked = prefs.getBoolean("bg_asked", false)
+                        if (asked && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) {
+                            openAppSettings()
+                        } else {
+                            prefs.edit().putBoolean("bg_asked", true).apply()
+                            permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
+                        }
                     }
                 }
             }
@@ -371,7 +396,7 @@ class SetupActivity : AppCompatActivity() {
             .setTitle("اجرای خودکار")
             .setMessage("در صفحه‌ای که باز شد، اجرای خودکار (Autostart) را برای FAIPCO روشن کنید. انجام دادید؟")
             .setPositiveButton("بله، روشن کردم") { _, _ ->
-                prefs.edit().putBoolean("autostart_confirmed", true).apply()
+                Prefs.setAutostartConfirmed(this, true)
                 refresh()
             }
             .setNegativeButton("هنوز نه", null)
@@ -396,93 +421,26 @@ class SetupActivity : AppCompatActivity() {
         finish()
     }
 
-    // ------------------------------------------------------------------ رابط کاربری (بدون فایل XML)
-
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-
-    private fun text(size: Float, bold: Boolean = false, color: Int = R.color.colorPrimary) = TextView(this).apply {
-        textSize = size
-        setTextColor(ContextCompat.getColor(this@SetupActivity, color))
-        if (bold) setTypeface(typeface, Typeface.BOLD)
-        gravity = Gravity.START
-        textDirection = View.TEXT_DIRECTION_RTL
-        setLineSpacing(0f, 1.3f)
-    }
+    // ------------------------------------------------------------------ رابط کاربری
 
     private fun buildUi() {
-        rows.clear()
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(20), dp(24), dp(20), dp(24))
-        }
-        root.addView(text(22f, bold = true).apply { text = if (onboarding) "دسترسی‌های لازم برای ورود" else "فعال‌سازی اپ FAIPCO" })
-        root.addView(text(14f, color = R.color.muted).apply {
-            val locationDisclosure = "برای تشخیص ورود و خروج از محدوده‌ی کارخانه، اپ از موقعیت گوشی در پس‌زمینه، " +
-                "حتی وقتی اپ بسته است، استفاده می‌کند. "
-            text = if (!BuildConfig.REQUIRE_LOCATION_ON_ENTRY) {
-                "در این نسخه، اپ برای بازکردن پرتال دسترسی موقعیت یا روشن بودن GPS را الزامی نمی‌کند؛ اجازه‌ی اعلان همچنان لازم است. " +
-                    locationDisclosure + if (onboarding) {
-                        "موقعیت را در صورت نیاز بعداً از «بررسی دسترسی‌ها» فعال کنید. پس از ورود به پرتال، گوشی خودکار به حساب شما متصل می‌شود."
-                    } else {
-                        "کنترل‌های موقعیت زیر برای استفاده از ثبت خودکار هستند و انجام آن‌ها شرط دکمه‌ی «بازگشت به پرتال» نیست."
-                    }
-            } else {
-                locationDisclosure + if (onboarding) {
-                    "ورود به اپ بدون دسترسی‌های زیر ممکن نیست. «ادامه» را بزنید و هر کدام را تأیید کنید؛ " +
-                        "بعد با کد پرسنلی و رمز وارد پرتال شوید و گوشی خودکار به حساب شما متصل می‌شود."
-                } else "برای این کار دسترسی‌های زیر لازم است."
-            }
-            setPadding(0, dp(8), 0, dp(16))
-        })
-
-        val titles = mapOf(
-            Step.ACCOUNT to ("اتصال به حساب" to "این گوشی به حساب پرتال شما متصل می‌شود."),
-            Step.LOCATION to ("اجازه‌ی موقعیت" to "برای تشخیص محدوده‌ی کارخانه."),
-            Step.BACKGROUND to ("موقعیت «همیشه مجاز»" to "تا ورود و خروج با اپ بسته هم ثبت شود."),
-            Step.GPS_ON to ("روشن بودن موقعیت‌یاب" to "برای تشخیص ورود و خروج، موقعیت‌یاب (GPS) گوشی را روشن کنید."),
-            Step.NOTIFICATIONS to ("اجازه‌ی اعلان" to "برای اطلاعیه‌ها و پیام‌های پرتال."),
-            Step.BATTERY to ("بدون محدودیت باتری" to "تا گوشی اپ را در پس‌زمینه نبندد."),
-            Step.AUTOSTART to ("اجرای خودکار" to "مخصوص گوشی‌های شیائومی، هواوی و مشابه."),
-        )
-        for (step in Step.values()) {
-            val (title, desc) = titles.getValue(step)
-            val box = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-                background = ContextCompat.getDrawable(this@SetupActivity, android.R.drawable.dialog_holo_light_frame)
-            }
-            val t = text(16f, bold = true).apply { text = title + if (optionalLocation(step)) " (اختیاری)" else "" }
-            val d = text(13f, color = R.color.muted).apply { text = desc }
-            val s = text(13f, bold = true)
-            val a = Button(this).apply {
-                text = if (step == Step.ACCOUNT) "رفتن به پرتال" else if (optionalLocation(step)) "فعال‌کردن" else "انجام"
-                setOnClickListener { perform(step) }
-            }
-            box.addView(t)
-            box.addView(d)
-            box.addView(s)
-            box.addView(a, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            root.addView(box, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(8)
-            })
-            rows[step] = Row(t, s, a)
-        }
-
-        messageView = text(14f, bold = true, color = R.color.ok).apply { setPadding(0, dp(8), 0, dp(8)) }
-        root.addView(messageView)
-        mainButton = Button(this).apply {
-            textSize = 16f
-            setOnClickListener {
+        screen = SetupScreen(
+            context = this,
+            onAction = { key -> Step.values().firstOrNull { it.name == key }?.let { step ->
+                if (applicable(step)) perform(step)
+            } },
+            onContinue = {
+                refresh()
                 val missing = nextMissing()
                 when {
                     missing != null -> perform(missing)
                     onboarding -> finishOnboarding()
-                    else -> openPortal(if (BuildConfig.REQUIRE_LOCATION_ON_ENTRY) "/mobile-app" else "/")
+                    else -> openPortal("/")
                 }
-            }
-        }
-        root.addView(mainButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)))
-        setContentView(ScrollView(this).apply { addView(root) })
+            },
+            initiallyExpanded = restoredOptionalExpanded ?: !onboarding,
+        )
+        setContentView(screen)
+        refresh()
     }
 }

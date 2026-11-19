@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Portal theme.js palette. Small secondary/status text is darkened for readability. -->
+    <color name="setup_background">#F3F7FB</color>
+    <color name="setup_surface">#FFFFFF</color>
+    <color name="setup_text">#08172C</color>
+    <color name="setup_muted">#5F6C7B</color>
+    <color name="setup_primary">#1468A7</color>
+    <color name="setup_on_primary">#FFFFFF</color>
+    <color name="setup_primary_soft">#EAF3FA</color>
+    <color name="setup_border">#DCE5EC</color>
+    <color name="setup_success">#1D7481</color>
+    <color name="setup_success_soft">#EAF6F6</color>
+    <color name="setup_warning">#915619</color>
+    <color name="setup_warning_soft">#FFF4E6</color>
+    <color name="setup_error">#B5263A</color>
+    <color name="setup_error_soft">#FFF0F2</color>
+    <color name="setup_ripple">#241468A7</color>
+    <color name="setup_gradient_start">#185E95</color>
+    <color name="setup_gradient_end">#2E84AA</color>
+</resources>

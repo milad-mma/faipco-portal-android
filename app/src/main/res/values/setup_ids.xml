@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="setup_primary_action" type="id" />
+    <item name="setup_optional_toggle" type="id" />
+    <item name="setup_scroll" type="id" />
+    <item name="setup_status_message" type="id" />
+</resources>

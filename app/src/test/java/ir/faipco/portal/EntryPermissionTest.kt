@@ -136,10 +136,13 @@ class EntryPermissionTest {
     }
 
     @Test
-    fun defaultEntryPredicateUsesTheBuildSettingWithoutChangingPermissionState() {
+    fun defaultEntryPredicateUsesBundledEffectivePolicyWithoutChangingPermissionState() {
         setNotifications(true)
 
-        assertEquals(!BuildConfig.REQUIRE_LOCATION_ON_ENTRY, DeviceState.requiredGranted(app))
+        val expected = PermissionPolicy.bundled().required.all {
+            !DeviceState.applicable(app, it) || DeviceState.permissionGranted(app, it)
+        }
+        assertEquals(expected, DeviceState.requiredGranted(app))
         assertFalse(DeviceState.fineLocation(app))
         assertFalse(DeviceState.backgroundLocation(app))
         assertFalse(DeviceState.locationEnabled(app))

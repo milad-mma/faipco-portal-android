@@ -75,7 +75,7 @@
             android:name=".SetupActivity"
             android:exported="true"
             android:label="@string/setup_title"
-            android:theme="@style/Theme.Faipco"
+            android:theme="@style/Theme.Faipco.Setup"
             android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

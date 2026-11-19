@@ -16,7 +16,9 @@ class ApiException(val code: Int, message: String) : IOException(message)
 object Api {
     private val base = BuildConfig.PORTAL_URL + "/api/v1/mobile"
 
-    private fun request(method: String, path: String, token: String?, body: JSONObject?): JSONObject {
+    private fun request(
+        method: String, path: String, token: String?, body: JSONObject?, allowEmptyResponse: Boolean = true,
+    ): JSONObject {
         val conn = (URL(base + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 15000
@@ -38,7 +40,11 @@ object Api {
                 val detail = runCatching { JSONObject(text).optString("detail") }.getOrNull()
                 throw ApiException(code, if (detail.isNullOrBlank()) "خطای سرور ($code)" else detail)
             }
-            if (text.isBlank() || text == "null") return JSONObject()
+            if (text.isBlank()) {
+                if (!allowEmptyResponse) throw IOException("پاسخ تنظیمات اپ خالی است.")
+                return JSONObject()
+            }
+            if (text.trim() == "null") return JSONObject() // Legacy /app/latest with no uploaded APK.
             return JSONObject(text)
         } finally {
             conn.disconnect()
@@ -46,17 +52,24 @@ object Api {
     }
 
     /**
-     * کلید قابلیت اپ اندروید در پرتال روشن است؟ (GET /app/latest عمومی است و وقتی قابلیت خاموش است 404 می‌دهد)
-     * خروجی null یعنی معلوم نشد (بدون اینترنت / خطای دیگر).
+     * Public pre-login bootstrap through the existing release endpoint. Current servers
+     * return a release or JSON null and use bundled permission defaults. Only a future
+     * additive permission_policy field changes them; this does not create admin controls.
+     * null means unknown/network or malformed response, so saved state must be preserved.
      */
-    fun featureEnabled(): Boolean? = try {
-        request("GET", "/app/latest", null, null)
-        true
+    fun featureSettings(): FeatureSettings? = try {
+        val response = request("GET", "/app/latest", null, null, allowEmptyResponse = false)
+        FeatureSettings(enabled = true, permissionPolicy = PermissionPolicy.fromLatestResponse(response))
     } catch (e: ApiException) {
-        if (e.code == 404) false else null
+        if (e.code == 404) FeatureSettings(enabled = false) else null
     } catch (e: IOException) {
         null
+    } catch (e: org.json.JSONException) {
+        null
     }
+
+    /** Compatibility only; normal callers use Work.refreshFeatureSettings to apply the full snapshot. */
+    fun featureEnabled(): Boolean? = featureSettings()?.enabled
 
     fun register(code: String, info: JSONObject): JSONObject = request("POST", "/devices/register", null, info.put("code", code))
 
