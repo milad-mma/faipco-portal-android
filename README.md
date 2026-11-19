@@ -21,26 +21,38 @@ git remote add origin git@github.com:milad-mma/faipco-portal-android.git
 git push -u origin main
 ```
 
-## Step 2 — Generate a NEW signing key LOCALLY
+## Step 2 — Generate the NEW production signing key in GitHub Actions
 
-Requires Java JDK (`keytool`) and a shell with `base64`. On Linux / WSL / Git Bash:
+**No local Java, Android Studio, or keytool installation is needed.** Signing key creation and APK builds both run on GitHub-hosted Ubuntu runners. The signing key must be generated **only once** for this production app.
 
-```bash
-bash tools/create-signing-key.sh
-```
+1. Open the **Private** GitHub repository and go to **Actions**.
+2. Select **Create signing key** in the left sidebar and click **Run workflow**.
+3. Select branch **main**, and enter the exact confirmation text `CREATE-NEW-FAIPCO-KEY`.
+4. Run the workflow. After it succeeds, click the run and download the artifact **`signing-key-DELETE-AFTER-USE`** from **Artifacts**.
+5. Unzip the artifact **on your own computer**. It contains:
+   - `faipco-release.jks` — the only private signing keystore for this app.
+   - `KEYSTORE_BASE64.txt` — base64-encoded copy of that keystore (equally sensitive).
+   - `README-SECRETS.txt` — the generated password, alias, and public SHA-256 fingerprint.
+6. In the GitHub repo, open **Settings > Secrets and variables > Actions > New repository secret**. Create the following four **repository secrets**, using the values from the files:
 
-The script writes `signing-local/faipco-release.jks` and `signing-local/KEYSTORE_BASE64.txt`, both ignored by Git. It displays the SHA-256 **certificate fingerprint**. Store the `.jks` file and its password in **separate secure backup locations**. Never send those values into a chat or issue tracker.
-
-In GitHub repository **Settings > Secrets and variables > Actions**, create these repository secrets:
-
-| Secret | Value |
+| Repository secret | Exact value |
 | --- | --- |
-| `KEYSTORE_BASE64` | Entire contents of `signing-local/KEYSTORE_BASE64.txt` |
-| `KEYSTORE_PASSWORD` | Password entered when generating keystore |
+| `KEYSTORE_BASE64` | Complete contents of `KEYSTORE_BASE64.txt` (one long line) |
+| `KEYSTORE_PASSWORD` | Password from `README-SECRETS.txt` |
 | `KEY_ALIAS` | `faipco` |
-| `KEY_PASSWORD` | Same password as keystore |
+| `KEY_PASSWORD` | Same password as `KEYSTORE_PASSWORD` |
 
-> The project intentionally does **not** generate a signing key in GitHub Actions because storing a private key and its passwords together as a downloadable workflow artifact increases exposure.
+7. Back up `faipco-release.jks` **securely outside GitHub** (preferably in an encrypted offline backup). Store its password separately. Confirm the backup can be opened before deleting the original download.
+8. **Delete the signing-key artifact from the Actions run** after successful secret registration and backup. An artifact contains **both the JKS and its password in plaintext form**; the workflow retains it for up to **one day**, but you should remove it sooner. Anyone with sufficient repository Actions permissions may be able to download it while present. The private repo is not a substitute for prompt deletion.
+9. Keep the **public certificate SHA-256 fingerprint** printed in the workflow's **Summary** (also in `README-SECRETS.txt`); use it for the portal settings and `assetlinks.json`.
+
+**Do not run Create signing key again.** The workflow blocks a new key when `KEYSTORE_BASE64` already exists, and also requires an explicit confirmation. Changing keys after publishing the app will prevent seamless upgrades on previously installed APKs. Do not commit the JKS, Base64 text, passwords, or artifact ZIP to the repository; do not share them in chat.
+
+If you have not uploaded the `.github/workflows/create-keystore.yml` file, the workflow will not appear under **Actions**. Ensure the entire `.github` directory was imported to the **main** branch.
+
+### Optional local fallback
+
+If GitHub-hosted key creation is temporarily unavailable, `tools/create-signing-key.sh` is retained as an **optional** Linux/WSL/Git Bash fallback. It is not required for the normal setup described above.
 
 ## Step 3 — Trust the production domain
 
@@ -52,7 +64,7 @@ For Android TWA, add the SHA-256 **signing certificate** fingerprint to the port
 
 If existing trusted apps or fingerprints are in the file, retain their entries unless intentionally revoking them. Verify the JSON is served publicly over HTTPS without redirect at this exact well-known path. A mismatch makes the TWA open with browser UI rather than trusted fullscreen behavior.
 
-## Step 4 — Build the first APK
+## Step 4 — Build the first APK using GitHub Actions
 
 GitHub > Actions > **Build Production APK** > Run workflow, with `version_code = 10001` and `version_name = 1.0.1`. The output is an artifact containing the signed APK and SHA256SUMS.txt. Each subsequent *published* APK must have a strictly higher `version_code` (e.g. 10002). `versionName` is display-only.
 

@@ -10,3 +10,8 @@ keystore-output/
 signing-local/
 *.apk
 *.aab
+
+# Prevent accidentally committing generated signing hand-off files.
+KEYSTORE_BASE64.txt
+README-SECRETS.txt
+*signing-key-DELETE-AFTER-USE*.zip
