@@ -23,6 +23,8 @@ git push -u origin main
 
 ## Step 2 — Generate the NEW production signing key in GitHub Actions
 
+**If the production key has already been created, skip key generation.** Download and back up that existing artifact and continue with secret registration below. Updating these workflow files does not require creating another key or changing any existing signing secret.
+
 **No local Java, Android Studio, or keytool installation is needed.** Signing key creation and APK builds both run on GitHub-hosted Ubuntu runners. The signing key must be generated **only once** for this production app.
 
 1. Open the **Private** GitHub repository and go to **Actions**.
@@ -69,6 +71,12 @@ If existing trusted apps or fingerprints are in the file, retain their entries u
 GitHub > Actions > **Build Production APK** > Run workflow, with `version_code = 10001` and `version_name = 1.0.1`. The output is an artifact containing the signed APK and SHA256SUMS.txt. Each subsequent *published* APK must have a strictly higher `version_code` (e.g. 10002). `versionName` is display-only.
 
 The build no longer runs on every push to prevent accidental production APK builds. The GitHub Actions workflow requires secrets and explicitly supplied version metadata.
+
+### Action runtime update
+
+Both workflows now use Node.js 24-compatible actions: `actions/setup-java@v5`, `actions/upload-artifact@v6`, and, in the build workflow, `actions/checkout@v5` and `gradle/actions/setup-gradle@v5`. The Android build still uses Java 17 and Gradle 8.7.
+
+The Node.js 20 / setup-java v4 warnings from an older successful run do not require replacing its signing key. That run's historical annotations remain visible; the updated actions take effect on future runs. Continue with the four existing repository secrets and run **Build Production APK**. Do not rerun **Create signing key** to clear old warnings.
 
 ## Step 5 — Before deploying to users
 
