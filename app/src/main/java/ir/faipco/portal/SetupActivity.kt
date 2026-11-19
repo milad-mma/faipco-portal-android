@@ -21,16 +21,17 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
  * بخش بومی اپ:
- * - حالت الزامی (EXTRA_ONBOARDING، از EntryActivity در هر ورود وقتی دسترسی‌ای کم است): موقعیت، «همیشه مجاز»،
- *   روشن بودن موقعیت‌یاب و اعلان؛ پنجره‌های اندروید پشت سر هم باز می‌شوند و فقط وقتی همه کامل شد پرتال باز می‌شود
- *   (رد شدن ممکن نیست؛ دکمه‌ی برگشت اپ را می‌بندد). اتصال به حساب خودکار است (LinkWorker).
+ * - حالت ورود (EXTRA_ONBOARDING): اعلان الزامی است؛ موقعیت و GPS فقط با REQUIRE_LOCATION_ON_ENTRY.
+ *   در حالت موقعیت اختیاری، ورود هیچ درخواست خودکار موقعیتی نمی‌سازد. اتصال به حساب خودکار است (LinkWorker).
  * - اتصال دستی گوشی به حساب (با کد یک‌بارمصرف از پرتال: faipco://pair?code=...) و راهنمای کامل
- *   دسترسی‌ها (faipco://setup). هر ردیف وضعیت فعلی را نشان می‌دهد و دکمه‌ی «ادامه» اولین مورد ناقص را درست می‌کند.
+ *   دسترسی‌ها (faipco://setup). هر ردیف وضعیت واقعی را نشان می‌دهد؛ در حالت موقعیت اختیاری، دکمه‌ی اصلی پس از
+ *   فعال‌شدن اعلان به پرتال برمی‌گردد و تنظیمات اختیاری از دکمه‌ی هر ردیف انجام می‌شوند.
  * متن توضیحی بالای صفحه همان «اطلاع‌رسانی آشکار» است که اندروید پیش از درخواست موقعیت پس‌زمینه لازم می‌داند.
  */
 class SetupActivity : AppCompatActivity() {
@@ -43,7 +44,6 @@ class SetupActivity : AppCompatActivity() {
     private var onboarding = false
     private var onboardingFinished = false
     private var lastStep: Step? = null
-    private lateinit var skipButton: Button
 
     private enum class Step { ACCOUNT, LOCATION, BACKGROUND, GPS_ON, NOTIFICATIONS, BATTERY, AUTOSTART }
 
@@ -130,7 +130,7 @@ class SetupActivity : AppCompatActivity() {
     }
 
     private fun finishOnboarding() {
-        if (onboardingFinished || nextMissing() != null) return // بدون همه‌ی دسترسی‌ها پرتال باز نمی‌شود
+        if (onboardingFinished || nextMissing() != null) return // فقط دسترسی‌های الزامیِ حالت فعلی شرط ورودند
         onboardingFinished = true
         Prefs.setOnboarded(this)
         val target = intent?.getStringExtra(EXTRA_TARGET_URI)
@@ -170,9 +170,10 @@ class SetupActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val error = withContext(Dispatchers.IO) {
                 try {
-                    val res = Api.register(code, DeviceState.registerInfo(this@SetupActivity))
-                    Prefs.setDeviceToken(this@SetupActivity, res.getString("device_token"))
+                    DeviceRegistration.manual(this@SetupActivity, code)
                     null
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: ApiException) {
                     e.message
                 } catch (e: Exception) {
@@ -181,7 +182,6 @@ class SetupActivity : AppCompatActivity() {
             }
             pairing = false
             pairError = error
-            if (error == null) Work.syncNow(this@SetupActivity, forceRegister = true)
             refresh()
         }
     }
@@ -193,14 +193,20 @@ class SetupActivity : AppCompatActivity() {
         return listOf("xiaomi", "redmi", "poco", "huawei", "honor", "oppo", "vivo", "realme").any { m.contains(it) }
     }
 
+    private fun requiredForEntry(step: Step): Boolean = when (step) {
+        Step.LOCATION, Step.GPS_ON -> BuildConfig.REQUIRE_LOCATION_ON_ENTRY
+        Step.BACKGROUND -> BuildConfig.REQUIRE_LOCATION_ON_ENTRY && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+        Step.NOTIFICATIONS -> true
+        else -> false
+    }
+
+    private fun optionalLocation(step: Step): Boolean = !BuildConfig.REQUIRE_LOCATION_ON_ENTRY && when (step) {
+        Step.LOCATION, Step.BACKGROUND, Step.GPS_ON -> true
+        else -> false
+    }
+
     private fun applicable(step: Step): Boolean = if (onboarding) {
-        // حالت الزامی: فقط دسترسی‌هایی که برای ثبت خودکار لازم‌اند؛ بقیه (باتری، اجرای خودکار) از «بررسی دسترسی‌ها»
-        // همان دسترسی‌های DeviceState.requiredGranted
-        when (step) {
-            Step.LOCATION, Step.GPS_ON, Step.NOTIFICATIONS -> true
-            Step.BACKGROUND -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-            else -> false
-        }
+        requiredForEntry(step)
     } else when (step) {
         Step.BACKGROUND -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         Step.NOTIFICATIONS -> true
@@ -218,7 +224,11 @@ class SetupActivity : AppCompatActivity() {
         Step.AUTOSTART -> prefs.getBoolean("autostart_confirmed", false)
     }
 
-    private fun nextMissing(): Step? = Step.values().firstOrNull { applicable(it) && !done(it) }
+    private fun nextMissing(): Step? = Step.values().firstOrNull {
+        // Manual setup keeps all individual controls. In optional mode its main action
+        // returns to the portal as soon as entry requirements (notifications) are satisfied.
+        applicable(it) && !done(it) && (onboarding || BuildConfig.REQUIRE_LOCATION_ON_ENTRY || requiredForEntry(it))
+    }
 
     @SuppressLint("SetTextI18n")
     private fun refresh() {
@@ -231,16 +241,46 @@ class SetupActivity : AppCompatActivity() {
                 step == Step.ACCOUNT && pairing -> "در حال اتصال…"
                 step == Step.ACCOUNT && pairError != null -> pairError
                 ok -> "✓ انجام شد"
+                optionalLocation(step) -> "اختیاری؛ فعال نیست"
                 else -> "انجام نشده"
             }
             row.status.setTextColor(
-                ContextCompat.getColor(this, if (ok) R.color.ok else if (step == Step.ACCOUNT && pairError != null) R.color.bad else R.color.warn)
+                ContextCompat.getColor(this, when {
+                    ok -> R.color.ok
+                    step == Step.ACCOUNT && pairError != null -> R.color.bad
+                    optionalLocation(step) -> R.color.muted
+                    else -> R.color.warn
+                })
             )
             row.action.visibility = if (ok || (step == Step.ACCOUNT && pairing)) View.GONE else View.VISIBLE
         }
         val missing = nextMissing()
-        mainButton.text = if (missing == null) (if (onboarding) "ورود به پرتال" else "بازگشت به پرتال") else "ادامه"
-        messageView.text = if (missing == null) "همه‌چیز آماده است. ورود و خروج شما از این پس خودکار ثبت می‌شود." else ""
+        mainButton.text = when {
+            missing == null -> if (onboarding) "ورود به پرتال" else "بازگشت به پرتال"
+            !BuildConfig.REQUIRE_LOCATION_ON_ENTRY && missing == Step.NOTIFICATIONS -> "فعال‌کردن اعلان"
+            else -> "ادامه"
+        }
+        val held = Prefs.heldEventCount(this)
+        messageView.text = when {
+            held > 0 -> "$held رویداد ارسال‌نشده از اتصال قبلی در این گوشی نگهداری شده و برای حساب فعلی ارسال نمی‌شود؛ با پشتیبانی هماهنگ کنید."
+            !BuildConfig.REQUIRE_LOCATION_ON_ENTRY && missing != null ->
+                "برای ادامه، اجازه‌ی اعلان را فعال کنید. موقعیت در مسیر ورود اپ اختیاری است."
+            !BuildConfig.REQUIRE_LOCATION_ON_ENTRY -> {
+                val connection = if (Prefs.deviceToken(this) == null) {
+                    "اجازه‌ی اعلان فعال است. پرتال را باز کنید؛ اتصال گوشی پس از ورود به حساب خودکار انجام می‌شود."
+                } else {
+                    "گوشی متصل است و اجازه‌ی اعلان فعال است؛ می‌توانید به پرتال برگردید."
+                }
+                connection + if (DeviceState.locationReady(this)) {
+                    " وضعیت ثبت خودکار پس از همگام‌سازی با پرتال به‌روز می‌شود."
+                } else {
+                    " ثبت خودکار ورود و خروج هنوز از نظر دسترسی موقعیت و روشن بودن موقعیت‌یاب آماده نیست."
+                }
+            }
+            missing == null && Prefs.deviceToken(this) == null -> "دسترسی‌ها آماده است. وارد پرتال شوید؛ اتصال گوشی به حساب شما خودکار انجام می‌شود."
+            missing == null -> "گوشی متصل است و دسترسی‌ها آماده‌اند. وضعیت ثبت خودکار پس از همگام‌سازی با پرتال به‌روز می‌شود."
+            else -> ""
+        }
     }
 
     // ------------------------------------------------------------------ انجام هر مرحله
@@ -378,10 +418,21 @@ class SetupActivity : AppCompatActivity() {
         }
         root.addView(text(22f, bold = true).apply { text = if (onboarding) "دسترسی‌های لازم برای ورود" else "فعال‌سازی اپ FAIPCO" })
         root.addView(text(14f, color = R.color.muted).apply {
-            text = "این اپ برای ثبت خودکار ورود و خروج، فقط لحظه‌ی رسیدن به محدوده‌ی کارخانه و ترک آن از موقعیت " +
-                "گوشی استفاده می‌کند؛ حتی وقتی اپ بسته است. موقعیت شما دائم دنبال یا ذخیره نمی‌شود و مصرف باتری ناچیز است. " +
-                if (onboarding) "ورود به اپ بدون دسترسی‌های زیر ممکن نیست. «ادامه» را بزنید و هر کدام را تأیید کنید؛ " +
-                    "بعد با کد پرسنلی و رمز وارد پرتال شوید و گوشی خودکار به حساب شما متصل می‌شود." else "برای این کار دسترسی‌های زیر لازم است."
+            val locationDisclosure = "برای تشخیص ورود و خروج از محدوده‌ی کارخانه، اپ از موقعیت گوشی در پس‌زمینه، " +
+                "حتی وقتی اپ بسته است، استفاده می‌کند. "
+            text = if (!BuildConfig.REQUIRE_LOCATION_ON_ENTRY) {
+                "در این نسخه، اپ برای بازکردن پرتال دسترسی موقعیت یا روشن بودن GPS را الزامی نمی‌کند؛ اجازه‌ی اعلان همچنان لازم است. " +
+                    locationDisclosure + if (onboarding) {
+                        "موقعیت را در صورت نیاز بعداً از «بررسی دسترسی‌ها» فعال کنید. پس از ورود به پرتال، گوشی خودکار به حساب شما متصل می‌شود."
+                    } else {
+                        "کنترل‌های موقعیت زیر برای استفاده از ثبت خودکار هستند و انجام آن‌ها شرط دکمه‌ی «بازگشت به پرتال» نیست."
+                    }
+            } else {
+                locationDisclosure + if (onboarding) {
+                    "ورود به اپ بدون دسترسی‌های زیر ممکن نیست. «ادامه» را بزنید و هر کدام را تأیید کنید؛ " +
+                        "بعد با کد پرسنلی و رمز وارد پرتال شوید و گوشی خودکار به حساب شما متصل می‌شود."
+                } else "برای این کار دسترسی‌های زیر لازم است."
+            }
             setPadding(0, dp(8), 0, dp(16))
         })
 
@@ -389,8 +440,8 @@ class SetupActivity : AppCompatActivity() {
             Step.ACCOUNT to ("اتصال به حساب" to "این گوشی به حساب پرتال شما متصل می‌شود."),
             Step.LOCATION to ("اجازه‌ی موقعیت" to "برای تشخیص محدوده‌ی کارخانه."),
             Step.BACKGROUND to ("موقعیت «همیشه مجاز»" to "تا ورود و خروج با اپ بسته هم ثبت شود."),
-            Step.GPS_ON to ("روشن بودن موقعیت‌یاب" to "موقعیت‌یاب (GPS) گوشی باید روشن باشد."),
-            Step.NOTIFICATIONS to ("اجازه‌ی اعلان" to "برای اطلاعیه‌های پرتال و تأیید ثبت ورود و خروج."),
+            Step.GPS_ON to ("روشن بودن موقعیت‌یاب" to "برای تشخیص ورود و خروج، موقعیت‌یاب (GPS) گوشی را روشن کنید."),
+            Step.NOTIFICATIONS to ("اجازه‌ی اعلان" to "برای اطلاعیه‌ها و پیام‌های پرتال."),
             Step.BATTERY to ("بدون محدودیت باتری" to "تا گوشی اپ را در پس‌زمینه نبندد."),
             Step.AUTOSTART to ("اجرای خودکار" to "مخصوص گوشی‌های شیائومی، هواوی و مشابه."),
         )
@@ -401,11 +452,11 @@ class SetupActivity : AppCompatActivity() {
                 setPadding(dp(14), dp(12), dp(14), dp(12))
                 background = ContextCompat.getDrawable(this@SetupActivity, android.R.drawable.dialog_holo_light_frame)
             }
-            val t = text(16f, bold = true).apply { text = title }
+            val t = text(16f, bold = true).apply { text = title + if (optionalLocation(step)) " (اختیاری)" else "" }
             val d = text(13f, color = R.color.muted).apply { text = desc }
             val s = text(13f, bold = true)
             val a = Button(this).apply {
-                text = if (step == Step.ACCOUNT) "رفتن به پرتال" else "انجام"
+                text = if (step == Step.ACCOUNT) "رفتن به پرتال" else if (optionalLocation(step)) "فعال‌کردن" else "انجام"
                 setOnClickListener { perform(step) }
             }
             box.addView(t)
@@ -427,19 +478,11 @@ class SetupActivity : AppCompatActivity() {
                 when {
                     missing != null -> perform(missing)
                     onboarding -> finishOnboarding()
-                    else -> openPortal("/mobile-app")
+                    else -> openPortal(if (BuildConfig.REQUIRE_LOCATION_ON_ENTRY) "/mobile-app" else "/")
                 }
             }
         }
         root.addView(mainButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)))
-        // حالت شروع: امکان رد شدن (دسترسی‌ها بعداً از پرتال، «بررسی دسترسی‌ها»)
-        skipButton = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
-            text = "بعداً؛ ورود به پرتال"
-            visibility = View.GONE // ورود بدون دسترسی‌ها ممکن نیست
-            setOnClickListener { finishOnboarding() }
-        }
-        root.addView(skipButton, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
-
         setContentView(ScrollView(this).apply { addView(root) })
     }
 }

@@ -2,6 +2,20 @@
 
 Private source repository: `milad-mma/faipco-portal-android` (create it first). This is a clean import of the existing Android source, not a fork with old Git history. The app connects to `https://portal.faipco.ir`.
 
+This revision improves automatic device linking using the **existing** portal API; it contains Android changes only. The production signing key already generated for this repository must be reused. Persian setup notes, behavior and acceptance checks are in [AUTOLINK-FA.md](AUTOLINK-FA.md).
+
+## Automatic attendance without notifications
+
+The app no longer displays notifications for automatic entry or exit. This covers server messages after batch uploads, the single-event fallback, delayed uploads after connectivity returns, and local offline-detection messages. Event timestamps, ownership, validation, queue acknowledgement and retry behavior remain unchanged. Server diagnostics and attendance records still work as before; this change does not grant location access or enable monitoring without its required permissions.
+
+On Android 8 and newer, app startup removes only the obsolete native `attendance` channel. It does not create a replacement or disable all app notifications. Portal Web Push through the TWA delegation service, its icon, notification permission and notification status reporting are preserved. The setup description now refers only to portal messages. No portal source change or new signing key is needed. Users must install this new build for the behavior to change.
+
+## Temporary optional location at Android entry
+
+This build defaults to `requireLocationOnEntry=false` in `gradle.properties`. Fine location, background location and the GPS switch no longer block native entry; the notification requirement is unchanged. The native setup page still offers location controls for users who choose to enable automatic presence monitoring. Permission reports remain truthful, and monitoring still checks real permissions.
+
+**The existing portal has its own location gate.** This Android change alone does not remove that gate for non-exempt employees. The existing **Android app → Exemptions** panel can temporarily exempt selected employees while preserving automatic device linking, but it also removes their required-app/browser restriction. There is no existing portal setting that makes only location optional while retaining that restriction. No portal source or live settings were changed. Read [LOCATION-OPTIONAL-FA.md](LOCATION-OPTIONAL-FA.md) before deploying this build.
+
 ## Important: fresh signing key and installation
 
 - This project deliberately uses a **NEW signing key**. Previous APKs signed with another key **cannot be updated** by this one.
@@ -70,7 +84,7 @@ If existing trusted apps or fingerprints are in the file, retain their entries u
 
 GitHub > Actions > **Build Production APK** > Run workflow, with `version_code = 10001` and `version_name = 1.0.1`. The output is an artifact containing the signed APK and SHA256SUMS.txt. Each subsequent *published* APK must have a strictly higher `version_code` (e.g. 10002). `versionName` is display-only.
 
-The build no longer runs on every push to prevent accidental production APK builds. The GitHub Actions workflow requires secrets and explicitly supplied version metadata.
+The build no longer runs on every push to prevent accidental production APK builds. The GitHub Actions workflow requires secrets and explicitly supplied version metadata. It runs the Android unit tests before producing the signed release; a failing test stops the release job.
 
 ### Action runtime update
 
@@ -81,11 +95,38 @@ The Node.js 20 / setup-java v4 warnings from an older successful run do not requ
 ## Step 5 — Before deploying to users
 
 1. Confirm the production server matches this source's `/api/v1/mobile/...` API contracts and that mobile integration is enabled.
+   For use without location permission, first decide how the separate portal gate will be handled as described in `LOCATION-OPTIONAL-FA.md`.
 2. Verify `assetlinks.json` and the actual production signing SHA-256 fingerprint.
 3. Test APK install, pairing, Chrome/TWA display, geofencing, offline event synchronization, notifications, and reboot recovery on test devices.
 4. Back up and reconcile pending local attendance data on any device running the old APK **before uninstalling**.
 5. Publish the signed APK through the portal's Android app versions panel only after acceptance tests.
 
-## Source behavior
+## Automatic device linking
 
-Existing native code remains unchanged here: TWA, pairing, background geofences, offline event queues, connection reporting and error reporting. The security/reliability changes discussed separately (encrypted-storage failover, persistent event queue, battery behavior) are **not** implemented in this bootstrap package; do not mistake repo bootstrap for a production hardening pass.
+On a genuine portal launch, Android supplies a random nonce in the URL fragment. The existing portal frontend recognizes the Android referrer and, after employee login, claims that nonce through `POST /api/v1/mobile/link`. Android polls `POST /api/v1/mobile/devices/register` and saves the returned device token and device ID. The user does not copy or enter a pairing code in this normal path. Login credentials remain in the browser's normal login flow.
+
+The launcher now creates a nonce only when Android Browser Helper actually requests a launch URL. Incoming links must use the exact configured HTTPS origin. Existing path, query and fragment values are preserved while the native `source` and `link` parameters take precedence. This prevents an activity recreation or unrelated incoming URL from replacing or exposing the pending link.
+
+Pending attempts survive process restarts and use a 30-minute, monotonic-clock waiting window. Network and temporary server failures retry through WorkManager in short bounded slices. This is an overall waiting window, not a promise of immediate execution or an extension of the server's own code lifetime. A reboot or expired/consumed code requires a fresh launch.
+
+Automatic registration, manual recovery registration and token revocation share one coordinator. Issued credentials are saved synchronously before cancellation can lose them; an old 401 cannot clear a newer token. Attendance, connectivity and diagnostic uploads select queued records belonging to the returned device ID. Same-device token rotation preserves ownership; records from a different or unknown device identity stay local rather than being reassigned.
+
+Cached configuration and presence state are also bound to that device ID. Geofence PendingIntents and request IDs carry a registration generation; a delayed broadcast from an old owner or generation cannot become a new owner's event. Owner changes invalidate old presence synchronously, and configuration application is serialized with credential replacement. Monitoring then waits for the new owner's configuration and OS registration.
+
+Attendance and connectivity queues no longer discard their oldest entries merely on crossing the previous size cap. Unresolved records can therefore accumulate in the existing SharedPreferences queue; this revision does not migrate it to a database or provide a record-export tool. Diagnostics still retain at most 50 entries. The existing encrypted-storage fallback and background-location architecture are otherwise unchanged.
+
+### Existing portal constraints
+
+- The deployed portal must implement the same mobile API/frontend behavior as the supplied `faipco-portal-updated_274.zip`, with mobile integration enabled and an eligible employee account.
+- The signing certificate SHA-256 is still a one-time administrator setting for Digital Asset Links and verified TWA display. No portal source patch is included or required for that setting.
+- Android cannot observe arbitrary logout/account changes inside an already-open TWA. Close the app/browser task and launch the app again to supply a new nonce after changing accounts.
+- If the web claim fails, an initial password change prevents it, or the server consumes a registration code but its response is lost, the current portal protocol may require closing and reopening the app. There is no server-side token-recovery/idempotency endpoint to fix those cases entirely in Android.
+- Do not distribute the APK before checking login, pairing and background behavior on a real device against the production portal.
+
+## Validation of this revision
+
+On 2026-11-19, all **64 Android unit tests passed**, with no failed or skipped tests: 22 URL/protocol cases, 15 credential/queue cases, 13 monitoring identity/race cases, 9 location/notification entry-policy and status cases, and 5 waiting/retry policy cases. The new entry-policy tests run with Robolectric Android API 34 and cover both optional and restored-required location policies. `:app:assembleDebug` and `:app:minifyReleaseWithR8` also completed successfully. Local validation used Gradle 8.7, Android SDK 34/build tools 34.0.0 and OpenJDK 21 with Java/Kotlin target 17; the GitHub workflow remains on Java 17. The local test runtime required environment-specific network configuration, which is not part of the source package.
+
+After removing attendance notifications, the same 64 tests and both build tasks passed again. Source review confirmed that all three attendance notification emitters were removed, while queue/timestamp/ownership behavior, TWA delegation and its permissions were preserved. Notification behavior still needs the real-device checks in the Persian guide.
+
+All 663 extracted portal files were compared against the supplied portal ZIP and were unchanged. This validation did not access the production signing key, sign a production APK, log into the live portal, or run the app on a physical Android device. The production APK is built and signed in the existing GitHub Actions workflow using the existing repository secrets.

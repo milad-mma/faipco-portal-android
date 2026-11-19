@@ -4,6 +4,8 @@ plugins {
 }
 
 val portalHost: String = (project.findProperty("portalHost") as String?) ?: "portal.faipco.ir"
+val requireLocationOnEntry: Boolean =
+    ((project.findProperty("requireLocationOnEntry") as String?) ?: "false").toBooleanStrict()
 // نسخه انتشار مستقل از شمارنده اجرای GitHub Actions است.
 val releaseCode: Int = (System.getenv("FAIPCO_VERSION_CODE") ?: "10001").toInt()
 val releaseName: String = (System.getenv("FAIPCO_VERSION_NAME") ?: "1.0.1")
@@ -19,6 +21,7 @@ android {
         versionCode = releaseCode
         versionName = releaseName
         buildConfigField("String", "PORTAL_URL", "\"https://$portalHost\"")
+        buildConfigField("boolean", "REQUIRE_LOCATION_ON_ENTRY", requireLocationOnEntry.toString())
         manifestPlaceholders["portalHost"] = portalHost
         resValue("string", "launchUrl", "https://$portalHost/")
         resValue(
@@ -53,6 +56,10 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     lint {
         // هشدارهای lint ساخت را متوقف نکنند (دسترسی‌ها در کد قبل از استفاده بررسی می‌شوند)
         abortOnError = false
@@ -79,4 +86,7 @@ dependencies {
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }

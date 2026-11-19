@@ -26,16 +26,22 @@ class GeofenceReceiver : BroadcastReceiver() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        val identity = GeofenceController.identity(intent) ?: return
+        var accepted = false
         try {
-            val engine = intent.getStringExtra(GeofenceController.EXTRA_ENGINE) ?: "gms"
-            if (engine == "platform") handlePlatform(context, intent) else handleGms(context, intent)
+            // Keep validation, presence/ENTER mutation, and queue ownership in one critical
+            // section. Registration cannot switch accounts between these operations.
+            accepted = Prefs.withGeofenceIdentity(context, identity) {
+                val engine = intent.getStringExtra(GeofenceController.EXTRA_ENGINE) ?: "gms"
+                if (engine == "platform") handlePlatform(context, intent, identity) else handleGms(context, intent, identity)
+            }
         } catch (e: Exception) {
             Diag.report(context, "GeofenceReceiver", e)
         }
-        Work.uploadNow(context, fresh = true) // رویداد تازه: بدون انتظارِ تلاش‌های ناموفق قبلی
+        if (accepted) Work.uploadNow(context, fresh = true) // رویداد تازه: بدون انتظارِ تلاش‌های ناموفق قبلی
     }
 
-    private fun handleGms(ctx: Context, intent: Intent) {
+    private fun handleGms(ctx: Context, intent: Intent, identity: GeofenceIdentity) {
         val event = GeofencingEvent.fromIntent(intent) ?: return
         if (event.hasError()) {
             // موقعیت‌یاب خاموش شد: سرویس گوگل همه‌ی محدوده‌ها را برداشته؛ با روشن شدن دوباره (PROVIDERS_CHANGED یا
@@ -59,11 +65,8 @@ class GeofenceReceiver : BroadcastReceiver() {
         // «خروج» وقتی موقعیت‌یاب خاموش است خروج واقعی نیست (خاموش کردن GPS)؛ ثبت نمی‌شود
         if (transition == "exit" && !DeviceState.locationEnabled(ctx)) return
         for (fence in event.triggeringGeofences.orEmpty()) {
-            val siteId = fence.requestId.toIntOrNull() ?: continue
-            // خروجی که اپ از قبل می‌دانست بیرون است (گوگل گاهی ساعت‌ها بعد، با اولین موقعیت تازه، خروج تکراری می‌دهد):
-            // به سرور می‌رود (خودش «خروج پشت خروج» را نادیده می‌گیرد) ولی اعلان «گوشی اینترنت ندارد» نشان داده نمی‌شود
-            val redundantExit = transition == "exit" && siteId !in Prefs.insideSites(ctx)
-            Online.setInside(ctx, siteId, transition != "exit")
+            val siteId = identity.siteId(fence.requestId) ?: continue
+            Online.setInside(ctx, identity, siteId, transition != "exit")
             when (transition) {
                 // ENTER همان لحظه‌ی رسیدن به محدوده است؛ ثبت ورود با DWELL انجام می‌شود (تا رد شدن از کنار سایت ورود
                 // نشود) ولی DWELL در پس‌زمینه گاهی ده‌ها دقیقه دیر می‌آید (گوگل تا موقعیت تازه‌ای نگیرد «مکث» را
@@ -84,7 +87,7 @@ class GeofenceReceiver : BroadcastReceiver() {
                 }
                 else -> {
                     Prefs.setEnterElapsed(ctx, siteId, null)
-                    enqueue(ctx, transition, siteId, location, "gms", notify = !redundantExit)
+                    enqueue(ctx, transition, siteId, location, "gms")
                 }
             }
         }
@@ -99,7 +102,7 @@ class GeofenceReceiver : BroadcastReceiver() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun handlePlatform(ctx: Context, intent: Intent) {
+    private fun handlePlatform(ctx: Context, intent: Intent, identity: GeofenceIdentity) {
         val siteId = intent.getIntExtra(GeofenceController.EXTRA_SITE_ID, -1)
         if (siteId < 0 || !intent.hasExtra(LocationManager.KEY_PROXIMITY_ENTERING)) return
         val entering = intent.getBooleanExtra(LocationManager.KEY_PROXIMITY_ENTERING, false)
@@ -109,15 +112,13 @@ class GeofenceReceiver : BroadcastReceiver() {
             (ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
                 .getLastKnownLocation(LocationManager.PASSIVE_PROVIDER)
         }.getOrNull()
-        val redundantExit = !entering && siteId !in Prefs.insideSites(ctx)
-        Online.setInside(ctx, siteId, entering)
-        enqueue(ctx, if (entering) "enter" else "exit", siteId, location, "platform", notify = !redundantExit)
+        Online.setInside(ctx, identity, siteId, entering)
+        enqueue(ctx, if (entering) "enter" else "exit", siteId, location, "platform")
     }
 
     /** atElapsed: کرنومتر لحظه‌ی واقعی رویداد اگر از قبل معلوم است (ENTER قبل از DWELL)؛ وگرنه از موقعیت/همین لحظه. */
     private fun enqueue(
         ctx: Context, transition: String, siteId: Int, location: Location?, engine: String, atElapsed: Long? = null,
-        notify: Boolean = true,
     ) {
         val now = System.currentTimeMillis()
         val nowElapsed = Clock.elapsed()
@@ -137,31 +138,6 @@ class GeofenceReceiver : BroadcastReceiver() {
             if (location.hasAccuracy()) json.put("accuracy", location.accuracy.toDouble())
         }
         Prefs.enqueueEvent(ctx, json)
-        // اعلان «گوشی اینترنت ندارد» فقط برای تغییر وضعیت واقعی: ورود/حضور تکراری در همان حضور (ثبت دوباره‌ی
-        // محدوده‌ها با INITIAL_TRIGGER) و خروجِ تکراری اعلان ندارند؛ سرور هم آن‌ها را «قبلاً ثبت شده» می‌کند
-        val entering = transition != "exit"
-        val alreadyNotified = entering && Prefs.insideNotified(ctx, siteId)
-        Prefs.setInsideNotified(ctx, siteId, entering)
-        if (notify && !alreadyNotified) notifyIfOffline(ctx, transition, siteId)
-    }
-
-    /**
-     * بدون اینترنت، تأیید سرور («ورود شما ثبت شد») تا وصل شدن اینترنت نمی‌رسد و کاربر فکر می‌کند ثبت نشده؛ همان لحظه
-     * اعلام می‌شود که رویداد در گوشی نگه داشته شده و با زمان واقعی‌اش ارسال می‌شود (ورود GMS = dwell؛ enter فقط وضعیت است).
-     */
-    private fun notifyIfOffline(ctx: Context, transition: String, siteId: Int) {
-        if (Online.currentNetwork(ctx) != null) return
-        val sites = Prefs.geofenceConfig(ctx)?.optJSONArray("sites")
-        var name = ""
-        if (sites != null) {
-            for (i in 0 until sites.length()) {
-                val s = sites.optJSONObject(i) ?: continue
-                if (s.optInt("id") == siteId) name = s.optString("name")
-            }
-        }
-        val action = if (transition == "exit") "خروج از" else "ورود به"
-        val place = if (name.isNotBlank()) "«$name»" else "محدوده‌ی سایت"
-        Notifier.show(ctx, "$action $place تشخیص داده شد؛ گوشی اینترنت ندارد و با وصل شدن اینترنت با همین ساعت ثبت می‌شود.")
     }
 
     @Suppress("DEPRECATION")

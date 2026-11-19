@@ -6,8 +6,9 @@ import android.os.Bundle
 
 /**
  * ورود اپ (آیکون و لینک‌های پرتال): هر بار دسترسی‌های لازم بررسی می‌شود (DeviceState.requiredGranted).
- * کامل ← پرتال (MainLauncherActivity، با همان آدرس لینک اگر از لینک آمده باشد)؛ ناقص ← صفحه‌ی دسترسی‌ها
- * (SetupActivity در حالت الزامی) و تا کامل نشود پرتال باز نمی‌شود. بدون رابط کاربری؛ بلافاصله بسته می‌شود.
+ * اعلان همواره لازم است؛ موقعیت فقط وقتی REQUIRE_LOCATION_ON_ENTRY روشن باشد شرط ورود است.
+ * کامل ← پرتال (MainLauncherActivity، با همان آدرس لینک اگر از لینک آمده باشد)؛ ناقص ← صفحه‌ی دسترسی‌های الزامی.
+ * بدون رابط کاربری؛ بلافاصله بسته می‌شود. این تصمیم فقط مسیر ورود بومی را کنترل می‌کند.
  */
 class EntryActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {

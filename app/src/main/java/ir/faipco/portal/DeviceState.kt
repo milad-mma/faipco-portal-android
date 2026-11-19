@@ -42,12 +42,15 @@ object DeviceState {
 
     fun engine(ctx: Context) = if (hasGms(ctx)) "gms" else "platform"
 
-    /**
-     * دسترسی‌های لازم برای ورود به اپ (هر بار بررسی می‌شود؛ بدون آن‌ها پرتال باز نمی‌شود):
-     * موقعیت، موقعیت «همیشه مجاز»، روشن بودن موقعیت‌یاب و اعلان.
-     */
-    fun requiredGranted(ctx: Context): Boolean =
-        fineLocation(ctx) && backgroundLocation(ctx) && locationEnabled(ctx) && notifications(ctx)
+    /** آمادگی واقعی قابلیت‌های موقعیت؛ اختیاری شدن ورود، نتیجه این بررسی را تغییر نمی‌دهد. */
+    fun locationReady(ctx: Context): Boolean =
+        fineLocation(ctx) && backgroundLocation(ctx) && locationEnabled(ctx)
+
+    /** اعلان همچنان الزامی است؛ الزام موقعیت برای بازکردن پرتال با گزینه ساخت کنترل می‌شود. */
+    fun requiredGranted(ctx: Context): Boolean = requiredGranted(ctx, BuildConfig.REQUIRE_LOCATION_ON_ENTRY)
+
+    internal fun requiredGranted(ctx: Context, requireLocationOnEntry: Boolean): Boolean =
+        notifications(ctx) && (!requireLocationOnEntry || locationReady(ctx))
 
     fun statusJson(ctx: Context): JSONObject {
         val count = Prefs.registeredCount(ctx)
@@ -63,17 +66,17 @@ object DeviceState {
             .put("geofences_registered", registered)
             .put("geofence_count", if (registered) count else 0)
             .put("app_version_code", BuildConfig.VERSION_CODE)
-            .put("app_version_name", BuildConfig.VERSION_NAME)
-            .put("os_version", Build.VERSION.RELEASE ?: "")
+            .put("app_version_name", BuildConfig.VERSION_NAME.take(30))
+            .put("os_version", (Build.VERSION.RELEASE ?: "").take(20))
             .put("sdk_int", Build.VERSION.SDK_INT)
     }
 
     fun registerInfo(ctx: Context): JSONObject = JSONObject()
         .put("device_uid", Prefs.deviceUid(ctx))
-        .put("manufacturer", Build.MANUFACTURER ?: "")
-        .put("model", Build.MODEL ?: "")
-        .put("os_version", Build.VERSION.RELEASE ?: "")
+        .put("manufacturer", (Build.MANUFACTURER ?: "").take(60))
+        .put("model", (Build.MODEL ?: "").take(80))
+        .put("os_version", (Build.VERSION.RELEASE ?: "").take(20))
         .put("sdk_int", Build.VERSION.SDK_INT)
         .put("app_version_code", BuildConfig.VERSION_CODE)
-        .put("app_version_name", BuildConfig.VERSION_NAME)
+        .put("app_version_name", BuildConfig.VERSION_NAME.take(30))
 }

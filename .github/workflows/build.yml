@@ -53,7 +53,7 @@ jobs:
           set -eu
           umask 077
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/faipco-release.jks"
-      - name: Build signed release
+      - name: Test and build signed release
         env:
           FAIPCO_VERSION_CODE: ${{ inputs.version_code }}
           FAIPCO_VERSION_NAME: ${{ inputs.version_name }}
@@ -61,7 +61,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle --no-daemon :app:assembleRelease
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease
       - name: Package APK
         env:
           FAIPCO_VERSION_CODE: ${{ inputs.version_code }}

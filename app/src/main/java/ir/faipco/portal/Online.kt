@@ -42,12 +42,16 @@ object Online {
         )
 
     fun enabled(ctx: Context): Boolean =
-        Prefs.featureEnabled(ctx) && Prefs.deviceToken(ctx) != null &&
+        Prefs.geofenceIdentity(ctx) != null &&
             Prefs.geofenceConfig(ctx)?.optBoolean("online_tracking", false) == true &&
             DeviceState.fineLocation(ctx) && DeviceState.backgroundLocation(ctx)
 
     /** بعد از هر تغییر «داخل محدوده بودن» یا پیکربندی: شروع یا توقف مراقبت. */
     fun update(ctx: Context) {
+        Prefs.withMonitoringState(ctx) { updateCurrent(ctx) }
+    }
+
+    private fun updateCurrent(ctx: Context) {
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         runCatching { cm.unregisterNetworkCallback(pendingIntent(ctx)) }
         if (!enabled(ctx) || Prefs.insideSites(ctx).isEmpty()) return
@@ -79,6 +83,11 @@ object Online {
 
     /** اگر داخل محدوده و آنلاین است، یک گزارش (online / alive) در صف می‌گذارد و ارسال را شروع می‌کند. */
     fun record(ctx: Context, kind: String, network: Network? = null) {
+        val identity = Prefs.geofenceIdentity(ctx) ?: return
+        Prefs.withGeofenceIdentity(ctx, identity) { recordCurrent(ctx, kind, network) }
+    }
+
+    private fun recordCurrent(ctx: Context, kind: String, network: Network?) {
         if (!enabled(ctx)) return
         // «داخل محدوده» که ۱۶ ساعت با رویداد تازه‌ای تأیید نشده (مثلاً GPS خاموش ماند و خروج ثبت نشد) کهنه است
         val since = Prefs.insideSinceElapsed(ctx)
@@ -106,7 +115,11 @@ object Online {
     }
 
     /** ورود/خروج محدوده: وضعیت «داخل کدام سایت‌ها» به‌روز و مراقبت شروع/متوقف می‌شود. */
-    fun setInside(ctx: Context, siteId: Int, inside: Boolean) {
+    fun setInside(ctx: Context, identity: GeofenceIdentity, siteId: Int, inside: Boolean) {
+        Prefs.withGeofenceIdentity(ctx, identity) { setInsideCurrent(ctx, siteId, inside) }
+    }
+
+    private fun setInsideCurrent(ctx: Context, siteId: Int, inside: Boolean) {
         if (inside) Prefs.setInsideSinceElapsed(ctx, Clock.elapsed()) // هر ورود/حضور، تأیید تازه
         val current = Prefs.insideSites(ctx)
         val next = if (inside) current + siteId else current - siteId
@@ -127,7 +140,9 @@ class ConnectivityReceiver : BroadcastReceiver() {
             @Suppress("DEPRECATION")
             val network: Network? = intent.getParcelableExtra(ConnectivityManager.EXTRA_NETWORK)
             Online.record(context, "online", network)
-            if (Prefs.queue(context).length() > 0) Work.uploadNow(context, fresh = true) // ورود/خروجِ مانده از بی‌اینترنتی
+            Prefs.session(context)?.let { session ->
+                if (Prefs.queue(context, session).length() > 0) Work.uploadNow(context, fresh = true)
+            }
         } catch (e: Exception) {
             Diag.report(context, "ConnectivityReceiver", e)
         }

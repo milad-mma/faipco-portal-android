@@ -14,6 +14,9 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.io.IOException
@@ -69,18 +72,27 @@ object Work {
         WorkManager.getInstance(ctx).enqueueUniqueWork("sync", ExistingWorkPolicy.REPLACE, request)
     }
 
-    /**
-     * اتصال خودکار: چند بار در windowMinutes دقیقه‌ی بعد از باز شدن اپ از سرور می‌پرسد که آیا کد این گوشی در پرتال
-     * به حسابی وصل شده است (فاصله‌ها ۱۰، ۲۰، ۳۰، ... ثانیه).
-     */
-    fun startLinking(ctx: Context, windowMinutes: Int) {
+    /** Schedule the exact launch attempt. The secret nonce stays in encrypted preferences. */
+    fun startLinking(ctx: Context, attemptId: String) = enqueueLink(ctx, attemptId, ExistingWorkPolicy.REPLACE)
+
+    /** Resume an unfinished launch after process death, without rotating its nonce or replacing live work. */
+    fun resumeLinking(ctx: Context) {
+        val pending = Prefs.pendingLink(ctx) ?: return
+        if (AutoLinkPolicy.expired(pending.createdElapsedMs, pending.bootCount, Clock.elapsed(), Clock.bootCount(ctx))) {
+            Prefs.discardLink(ctx, pending.id)
+            return
+        }
+        enqueueLink(ctx, pending.id, ExistingWorkPolicy.KEEP)
+    }
+
+    private fun enqueueLink(ctx: Context, attemptId: String, policy: ExistingWorkPolicy) {
         val request = OneTimeWorkRequestBuilder<LinkWorker>()
-            .setInputData(workDataOf("window" to windowMinutes))
-            .setInitialDelay(5, TimeUnit.SECONDS)
+            .setInputData(workDataOf(AutoLinkPolicy.WORK_INPUT_ID to attemptId))
+            .setInitialDelay(1, TimeUnit.SECONDS)
             .setConstraints(network)
             .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS)
             .build()
-        WorkManager.getInstance(ctx).enqueueUniqueWork("link", ExistingWorkPolicy.REPLACE, request)
+        WorkManager.getInstance(ctx).enqueueUniqueWork("link", policy, request)
     }
 
     /**
@@ -120,7 +132,7 @@ object Work {
         val text = status.toString()
         if (!force && text == Prefs.lastStatusSent(ctx)) return
         Api.status(token, status)
-        Prefs.setLastStatusSent(ctx, text)
+        if (Prefs.deviceToken(ctx) == token) Prefs.setLastStatusSent(ctx, text)
     }
 
     /**
@@ -128,33 +140,30 @@ object Work {
      * اگر در این فاصله اتصال خودکار توکن تازه گرفته باشد، 401 مربوط به توکن قدیمی است و چیزی پاک نمی‌شود.
      */
     suspend fun handleRevoked(ctx: Context, rejectedToken: String) {
-        if (Prefs.deviceToken(ctx) != rejectedToken) return
-        Prefs.setDeviceToken(ctx, null)
-        GeofenceController.clear(ctx)
+        DeviceRegistration.revoked(ctx, rejectedToken)
     }
 }
 
 class UploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val token = Prefs.deviceToken(applicationContext) ?: return@withContext Result.success()
-        val all = Prefs.queue(applicationContext)
+        val session = Prefs.session(applicationContext) ?: return@withContext Result.success()
+        val token = session.token
+        val all = Prefs.queue(applicationContext, session)
         if (all.length() == 0) return@withContext Result.success()
-        // سرور حداکثر ۱۰۰ رویداد در هر درخواست می‌پذیرد (صف تا ۲۰۰ نگه می‌دارد)؛ بقیه در اجرای بعدی
+        // فقط رویدادهای همین مالک، حداکثر ۱۰۰ مورد در هر درخواست؛ بقیه برای نوبت بعد می‌مانند.
         val queue = JSONArray().apply { for (i in 0 until minOf(100, all.length())) put(all.getJSONObject(i)) }
         try {
             val results = Api.events(applicationContext, token, queue).optJSONArray("results")
             val done = mutableSetOf<String>()
-            val messages = mutableListOf<String>()
             if (results != null) {
                 for (i in 0 until results.length()) {
                     val r = results.getJSONObject(i)
                     done += r.optString("id")
-                    r.optString("message").takeIf { it.isNotBlank() && it != "null" }?.let { messages += it }
                 }
             }
+            // ثبت خودکار تردد بی‌اعلان است؛ فقط تأییدهای سرور برای پیش‌برد صف استفاده می‌شوند.
             Prefs.removeEvents(applicationContext, done)
-            messages.forEach { Notifier.show(applicationContext, it) }
-            if (done.isNotEmpty() && Prefs.queue(applicationContext).length() > 0) Work.uploadNow(applicationContext)
+            if (done.isNotEmpty() && Prefs.queue(applicationContext, session).length() > 0) Work.uploadNow(applicationContext)
             Result.success()
         } catch (e: ApiException) {
             when (e.code) {
@@ -163,7 +172,7 @@ class UploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
                 in 500..599 -> Result.retry()
                 // سرور کل دسته را نپذیرفت (مثلاً یک رویداد خراب): قبلاً صف برای همیشه گیر می‌کرد و هیچ ورود/خروج بعدی
                 // ارسال نمی‌شد. حالا یکی‌یکی فرستاده می‌شوند و فقط رویدادی که خودش رد می‌شود کنار گذاشته می‌شود
-                else -> uploadOneByOne(token, queue)
+                else -> uploadOneByOne(session, queue)
             }
         } catch (e: IOException) {
             Result.retry()
@@ -175,15 +184,14 @@ class UploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         }
     }
 
-    private fun uploadOneByOne(token: String, queue: JSONArray): Result {
+    private fun uploadOneByOne(session: DeviceSession, queue: JSONArray): Result {
         val ctx = applicationContext
+        val token = session.token
         for (i in 0 until queue.length()) {
             val event = queue.getJSONObject(i)
             val id = event.optString("id")
             try {
-                val res = Api.events(ctx, token, JSONArray().put(event)).optJSONArray("results")
-                val r = res?.optJSONObject(0)
-                r?.optString("message")?.takeIf { it.isNotBlank() && it != "null" }?.let { Notifier.show(ctx, it) }
+                Api.events(ctx, token, JSONArray().put(event))
                 Prefs.removeEvents(ctx, setOf(id))
             } catch (e: ApiException) {
                 // فقط وقتی خودِ سرور پرتال رویداد را نامعتبر دانست (400/422) کنار گذاشته می‌شود؛ هر پاسخ دیگر (پروکسی، فایروال،
@@ -200,7 +208,7 @@ class UploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
                 return Result.retry()
             }
         }
-        if (Prefs.queue(ctx).length() > 0) Work.uploadNow(ctx)
+        if (Prefs.queue(ctx, session).length() > 0) Work.uploadNow(ctx)
         return Result.success()
     }
 }
@@ -208,23 +216,32 @@ class UploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
 class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
-        val token = Prefs.deviceToken(ctx) ?: return@withContext Result.success()
+        val session = Prefs.session(ctx) ?: return@withContext Result.success()
+        val token = session.token
         // force فقط در اجرای اول: تکرارِ بعد از خطای شبکه (گوشی بی‌اینترنت) نباید هر بار محدوده‌ها را پاک و دوباره ثبت کند
         // (هر ثبت دوباره یک «ورود» تازه با INITIAL_TRIGGER می‌سازد و خروج در فاصله‌ی برداشته بودن محدوده‌ها گم می‌شود)
         val force = inputData.getBoolean("force", false) && runAttemptCount == 0
-        // اول با پیکربندی ذخیره‌شده (بدون نیاز به اینترنت؛ مهم بعد از ری‌استارت گوشی)
-        Prefs.geofenceConfig(ctx)?.let { GeofenceController.apply(ctx, it, force) }
         try {
+            // Cached configuration belongs to this server device ID. Serialize OS application
+            // with registration so a suspended old sync cannot restore another owner's fences.
+            if (!DeviceRegistration.withCurrentSession(ctx, session) {
+                val cached = Prefs.geofenceConfig(ctx)
+                if (cached != null) GeofenceController.apply(ctx, cached, force, session)
+                else GeofenceController.clear(ctx, session)
+            }) return@withContext Result.success()
             // وضعیت اول (مستقل از گرفتن محدوده‌ها؛ مثلاً بعد از روشن کردن دوباره‌ی GPS از صفحه‌ی دسترسی‌ها، قفل پرتال باید
             // بدون معطلی باز شود)، و بعد از ثبت محدوده‌ها دوباره اگر عوض شده
             Work.reportStatusIfChanged(ctx, token, force = true)
-            Prefs.setFeatureEnabled(ctx, true)
             val config = Api.geofences(token)
-            Prefs.setGeofenceConfig(ctx, config)
-            GeofenceController.apply(ctx, config, force = false)
+            if (!DeviceRegistration.withCurrentSession(ctx, session) {
+                Prefs.setFeatureEnabled(ctx, true)
+                if (Prefs.setGeofenceConfig(ctx, config, session)) {
+                    GeofenceController.apply(ctx, config, force = false, owner = session)
+                }
+            }) return@withContext Result.success()
             Work.reportStatusIfChanged(ctx, token)
-            if (Prefs.queue(ctx).length() > 0) Work.uploadNow(ctx)
-            if (Prefs.onlineQueue(ctx).length() > 0) Work.uploadOnlineNow(ctx)
+            if (Prefs.queue(ctx, session).length() > 0) Work.uploadNow(ctx)
+            if (Prefs.onlineQueue(ctx, session).length() > 0) Work.uploadOnlineNow(ctx)
             Result.success()
         } catch (e: ApiException) {
             when (e.code) {
@@ -260,29 +277,50 @@ class FeatureWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
     }
 }
 
-/** اتصال خودکار: کد ساخته‌شده توسط اپ (Prefs.newLinkNonce) را به توکن دستگاه تبدیل می‌کند، وقتی پرتال آن را وصل کرده باشد. */
+/** Wait for the existing web login to claim this launch's nonce, then persist its device identity. */
 class LinkWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
-        val (nonce, created) = Prefs.linkNonce(ctx) ?: return@withContext Result.success()
-        val windowMs = inputData.getInt("window", 15) * 60_000L
-        if (System.currentTimeMillis() - created > windowMs) return@withContext Result.success()
-        try {
-            val res = Api.register(nonce, DeviceState.registerInfo(ctx))
-            Prefs.setDeviceToken(ctx, res.getString("device_token"))
-            Prefs.clearLinkNonce(ctx)
-            Work.syncNow(ctx, forceRegister = true)
-            Result.success()
-        } catch (e: ApiException) {
-            when (e.code) {
-                400 -> Result.retry() // هنوز کسی با این کد وارد پرتال نشده
-                404, 410 -> Result.success() // قابلیت اپ خاموش است / کد مصرف‌شده یا منقضی
-                in 500..599 -> Result.retry()
-                else -> Result.success()
+        val attemptId = inputData.getString(AutoLinkPolicy.WORK_INPUT_ID) ?: return@withContext Result.success()
+        val sliceStarted = Clock.elapsed()
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val pending = Prefs.pendingLink(ctx)?.takeIf { it.id == attemptId }
+                ?: return@withContext Result.success()
+            if (AutoLinkPolicy.expired(pending.createdElapsedMs, pending.bootCount, Clock.elapsed(), Clock.bootCount(ctx))) {
+                Prefs.discardLink(ctx, attemptId)
+                return@withContext Result.success()
             }
-        } catch (e: IOException) {
-            Result.retry()
+            try {
+                DeviceRegistration.automatic(ctx, attemptId)
+                return@withContext Result.success()
+            } catch (e: ApiException) {
+                when {
+                    e.code == 400 -> Unit // Waiting for the authenticated browser claim, not a failed login.
+                    AutoLinkPolicy.transientHttp(e.code) -> return@withContext Result.retry()
+                    else -> {
+                        Prefs.discardLink(ctx, attemptId)
+                        if (e.code == 404) Work.featureTurnedOff(ctx)
+                        // A consumed code cannot recover a lost server response. A fresh real app
+                        // launch supplies a new code; an older working session is never erased here.
+                        if (e.code != 404) Diag.report(ctx, "LinkWorker.registration", e)
+                        return@withContext Result.success()
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                return@withContext Result.retry()
+            } catch (e: Exception) {
+                Diag.report(ctx, "LinkWorker", e)
+                return@withContext Result.retry()
+            }
+            val remaining = AutoLinkPolicy.WORK_SLICE_MS - (Clock.elapsed() - sliceStarted)
+            if (remaining <= 0) return@withContext Result.retry()
+            delay(minOf(remaining, AutoLinkPolicy.pollDelayMs(Clock.elapsed() - pending.createdElapsedMs)))
         }
+        @Suppress("UNREACHABLE_CODE")
+        Result.success()
     }
 }
 
@@ -290,13 +328,16 @@ class LinkWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
 class OnlineUploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
-        val token = Prefs.deviceToken(ctx) ?: return@withContext Result.success()
-        val queue = Prefs.onlineQueue(ctx)
+        val session = Prefs.session(ctx) ?: return@withContext Result.success()
+        val token = session.token
+        val all = Prefs.onlineQueue(ctx, session)
+        val queue = JSONArray().apply { for (i in 0 until minOf(200, all.length())) put(all.getJSONObject(i)) }
         if (queue.length() == 0) return@withContext Result.success()
         val ids = (0 until queue.length()).map { queue.getJSONObject(it).optString("id") }.toSet()
         try {
             Api.connectivity(ctx, token, queue)
             Prefs.removeOnline(ctx, ids)
+            if (Prefs.onlineQueue(ctx, session).length() > 0) Work.uploadOnlineNow(ctx)
             Result.success()
         } catch (e: ApiException) {
             when (e.code) {
@@ -323,11 +364,12 @@ class OnlineUploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
 class WatchWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
-        val token = Prefs.deviceToken(ctx) ?: return@withContext Result.success()
+        val session = Prefs.session(ctx) ?: return@withContext Result.success()
+        val token = session.token
         if (inputData.getBoolean("alive", true)) Online.record(ctx, "alive")
         // ورود/خروجِ مانده در صف (مثلاً بعد از ساعت‌ها بی‌اینترنتی): حداکثر هر ۱۵ دقیقه یک تلاش تازه، بدون انتظار تلاش قبلی
-        if (Prefs.queue(ctx).length() > 0) Work.uploadNow(ctx, fresh = true)
-        if (Prefs.diagQueue(ctx).length() > 0) Work.uploadDiagNow(ctx)
+        if (Prefs.queue(ctx, session).length() > 0) Work.uploadNow(ctx, fresh = true)
+        if (Prefs.diagQueue(ctx, session).length() > 0) Work.uploadDiagNow(ctx)
         try {
             Work.reportStatusIfChanged(ctx, token)
         } catch (e: ApiException) {
@@ -348,8 +390,9 @@ class WatchWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
 class DiagUploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
-        val token = Prefs.deviceToken(ctx) ?: return@withContext Result.success()
-        val queue = Prefs.diagQueue(ctx)
+        val session = Prefs.session(ctx) ?: return@withContext Result.success()
+        val token = session.token
+        val queue = Prefs.diagQueue(ctx, session)
         if (queue.length() == 0) return@withContext Result.success()
         val ids = (0 until queue.length()).map { queue.getJSONObject(it).optString("id") }.toSet()
         try {
