@@ -30,6 +30,11 @@ import java.util.concurrent.TimeUnit
 object Work {
     private val network = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
     private val featureSettingsMutex = Mutex()
+    private val featureRefreshCache = FeatureRefreshCache()
+
+    /** A disabled native feature must not even initialize protected credentials. */
+    internal fun activeSession(ctx: Context): DeviceSession? =
+        if (Prefs.featureEnabled(ctx)) Prefs.session(ctx) else null
 
     /**
      * ارسال صف ورود/خروج. فاصله‌ی تلاش دوباره خطی (۳۰، ۶۰، ۹۰ ثانیه، ...) است، نه نمایی: روی Wi-Fi بدون اینترنت (محیط
@@ -37,6 +42,7 @@ object Work {
      * جایگزین می‌شود (اینترنت تازه وصل شده؛ ارسال دوباره بی‌اثر است چون سرور شناسه‌ی هر رویداد را می‌شناسد).
      */
     fun uploadNow(ctx: Context, fresh: Boolean = false) {
+        if (!Prefs.featureEnabled(ctx)) return
         val request = OneTimeWorkRequestBuilder<UploadWorker>()
             .setConstraints(network)
             .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
@@ -46,6 +52,7 @@ object Work {
     }
 
     fun uploadDiagNow(ctx: Context) {
+        if (!Prefs.featureEnabled(ctx)) return
         val request = OneTimeWorkRequestBuilder<DiagUploadWorker>()
             .setConstraints(network)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 60, TimeUnit.SECONDS)
@@ -54,6 +61,7 @@ object Work {
     }
 
     fun uploadOnlineNow(ctx: Context) {
+        if (!Prefs.featureEnabled(ctx)) return
         val request = OneTimeWorkRequestBuilder<OnlineUploadWorker>()
             .setConstraints(network)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
@@ -64,10 +72,11 @@ object Work {
     /** وضعیت کلید قابلیت اپ اندروید در پرتال را (وقتی اینترنت هست) می‌پرسد و ذخیره می‌کند. */
     fun checkFeatureNow(ctx: Context) {
         val request = OneTimeWorkRequestBuilder<FeatureWorker>().setConstraints(network).build()
-        WorkManager.getInstance(ctx).enqueueUniqueWork("feature-check", ExistingWorkPolicy.REPLACE, request)
+        WorkManager.getInstance(ctx).enqueueUniqueWork("feature-check", ExistingWorkPolicy.KEEP, request)
     }
 
     fun syncNow(ctx: Context, forceRegister: Boolean) {
+        if (!Prefs.featureEnabled(ctx)) return
         val request = OneTimeWorkRequestBuilder<SyncWorker>()
             .setInputData(workDataOf("force" to forceRegister))
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
@@ -80,6 +89,7 @@ object Work {
 
     /** Resume an unfinished launch after process death, without rotating its nonce or replacing live work. */
     fun resumeLinking(ctx: Context) {
+        if (!Prefs.featureEnabled(ctx)) return
         val pending = Prefs.pendingLink(ctx) ?: return
         if (AutoLinkPolicy.expired(pending.createdElapsedMs, pending.bootCount, Clock.elapsed(), Clock.bootCount(ctx))) {
             Prefs.discardLink(ctx, pending.id)
@@ -89,6 +99,7 @@ object Work {
     }
 
     private fun enqueueLink(ctx: Context, attemptId: String, policy: ExistingWorkPolicy) {
+        if (!Prefs.featureEnabled(ctx)) return
         val request = OneTimeWorkRequestBuilder<LinkWorker>()
             .setInputData(workDataOf(AutoLinkPolicy.WORK_INPUT_ID to attemptId))
             .setInitialDelay(1, TimeUnit.SECONDS)
@@ -104,6 +115,10 @@ object Work {
      * (کاربر دسترسی موقعیت/اعلان را گرفته یا GPS را خاموش کرده ← پرتالِ داخل اپ قفل می‌شود) و «هنوز آنلاین» داخل محدوده.
      */
     fun schedulePeriodic(ctx: Context) {
+        val feature = PeriodicWorkRequestBuilder<FeatureWorker>(15, TimeUnit.MINUTES)
+            .setConstraints(network)
+            .build()
+        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("feature-refresh", ExistingPeriodicWorkPolicy.KEEP, feature)
         val request = PeriodicWorkRequestBuilder<SyncWorker>(24, TimeUnit.HOURS)
             .setConstraints(network)
             .build()
@@ -117,14 +132,20 @@ object Work {
     /** Both background checks and the setup screen use the same fetch/cache/master-toggle path. */
     suspend fun refreshFeatureSettings(ctx: Context): FeatureSettings? = withContext(Dispatchers.IO) {
         featureSettingsMutex.withLock {
+            featureRefreshCache.current(Clock.elapsed())?.let { return@withLock it }
             val settings = Api.featureSettings()
             applyFeatureSettingsLocked(ctx, settings)
+            // Only a successful response is coalesced. Errors still preserve persisted
+            // policy and can be retried immediately by another caller.
+            if (settings != null) featureRefreshCache.record(Clock.elapsed(), settings)
             settings
         }
     }
 
     suspend fun applyFeatureSettings(ctx: Context, settings: FeatureSettings?) = withContext(Dispatchers.IO) {
         featureSettingsMutex.withLock {
+            // A 404 from another endpoint must invalidate a recent cached ON response.
+            featureRefreshCache.invalidate()
             applyFeatureSettingsLocked(ctx, settings)
         }
     }
@@ -146,6 +167,7 @@ object Work {
 
     /** یک‌بار، به‌محض آنلاین بودن: وضعیت اگر عوض شده (WatchWorker بدون انتظار ۱۵ دقیقه). */
     fun reportStatusSoon(ctx: Context) {
+        if (!Prefs.featureEnabled(ctx)) return
         val request = OneTimeWorkRequestBuilder<WatchWorker>()
             .setInputData(workDataOf("alive" to false))
             .setConstraints(network)
@@ -155,6 +177,7 @@ object Work {
 
     /** وضعیت فعلی را فقط اگر با آخرین گزارش فرق دارد (یا force) به سرور می‌فرستد. */
     fun reportStatusIfChanged(ctx: Context, token: String, force: Boolean = false) {
+        if (!Prefs.featureEnabled(ctx)) return
         val status = DeviceState.statusJson(ctx)
         val text = status.toString()
         if (!force && text == Prefs.lastStatusSent(ctx)) return
@@ -173,7 +196,7 @@ object Work {
 
 class UploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val session = Prefs.session(applicationContext) ?: return@withContext Result.success()
+        val session = Work.activeSession(applicationContext) ?: return@withContext Result.success()
         val token = session.token
         val all = Prefs.queue(applicationContext, session)
         if (all.length() == 0) return@withContext Result.success()
@@ -215,6 +238,7 @@ class UploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         val ctx = applicationContext
         val token = session.token
         for (i in 0 until queue.length()) {
+            if (!Prefs.featureEnabled(ctx)) return Result.success()
             val event = queue.getJSONObject(i)
             val id = event.optString("id")
             try {
@@ -243,7 +267,7 @@ class UploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
 class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
-        val session = Prefs.session(ctx) ?: return@withContext Result.success()
+        val session = Work.activeSession(ctx) ?: return@withContext Result.success()
         val token = session.token
         // force فقط در اجرای اول: تکرارِ بعد از خطای شبکه (گوشی بی‌اینترنت) نباید هر بار محدوده‌ها را پاک و دوباره ثبت کند
         // (هر ثبت دوباره یک «ورود» تازه با INITIAL_TRIGGER می‌سازد و خروج در فاصله‌ی برداشته بودن محدوده‌ها گم می‌شود)
@@ -259,6 +283,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             // وضعیت اول (مستقل از گرفتن محدوده‌ها؛ مثلاً بعد از روشن کردن دوباره‌ی GPS از صفحه‌ی دسترسی‌ها، قفل پرتال باید
             // بدون معطلی باز شود)، و بعد از ثبت محدوده‌ها دوباره اگر عوض شده
             Work.reportStatusIfChanged(ctx, token, force = true)
+            if (!Prefs.featureEnabled(ctx)) return@withContext Result.success()
             val config = Api.geofences(token)
             // An older successful response must not undo a newer master-off snapshot.
             // Only the public feature refresh can re-enable native integration.
@@ -305,6 +330,7 @@ class LinkWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         val sliceStarted = Clock.elapsed()
         while (true) {
             currentCoroutineContext().ensureActive()
+            if (!Prefs.featureEnabled(ctx)) return@withContext Result.success()
             val pending = Prefs.pendingLink(ctx)?.takeIf { it.id == attemptId }
                 ?: return@withContext Result.success()
             if (AutoLinkPolicy.expired(pending.createdElapsedMs, pending.bootCount, Clock.elapsed(), Clock.bootCount(ctx))) {
@@ -348,7 +374,7 @@ class LinkWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
 class OnlineUploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
-        val session = Prefs.session(ctx) ?: return@withContext Result.success()
+        val session = Work.activeSession(ctx) ?: return@withContext Result.success()
         val token = session.token
         val all = Prefs.onlineQueue(ctx, session)
         val queue = JSONArray().apply { for (i in 0 until minOf(200, all.length())) put(all.getJSONObject(i)) }
@@ -384,7 +410,7 @@ class OnlineUploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
 class WatchWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
-        val session = Prefs.session(ctx) ?: return@withContext Result.success()
+        val session = Work.activeSession(ctx) ?: return@withContext Result.success()
         val token = session.token
         if (inputData.getBoolean("alive", true)) Online.record(ctx, "alive")
         // ورود/خروجِ مانده در صف (مثلاً بعد از ساعت‌ها بی‌اینترنتی): حداکثر هر ۱۵ دقیقه یک تلاش تازه، بدون انتظار تلاش قبلی
@@ -410,7 +436,7 @@ class WatchWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
 class DiagUploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
-        val session = Prefs.session(ctx) ?: return@withContext Result.success()
+        val session = Work.activeSession(ctx) ?: return@withContext Result.success()
         val token = session.token
         val queue = Prefs.diagQueue(ctx, session)
         if (queue.length() == 0) return@withContext Result.success()

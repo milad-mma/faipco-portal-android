@@ -11,14 +11,6 @@ class FaipcoApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Diag.installCrashHandler(this) // کرش اپ ← «گزارش خطاها»ی پرتال (فقط با قابلیت اپ روشن)
-        Notifier.retireAttendanceChannel(this)
-        // ری‌استارت گوشی بدون BOOT_COMPLETED (یا پیش از آن): «داخل محدوده» کهنه پاک و محدوده‌ها دوباره ثبت می‌شوند
-        if (Prefs.rebootedSinceLastSeen(this) && Prefs.deviceToken(this) != null) Work.syncNow(this, forceRegister = true)
-        Work.schedulePeriodic(this)
-        Work.resumeLinking(this)
-        Work.reportStatusSoon(this)
-        Prefs.session(this)?.let { session ->
-            if (Prefs.diagQueue(this, session).length() > 0) Work.uploadDiagNow(this)
-        }
+        AppStartup.start(this)
     }
 }

@@ -9,6 +9,33 @@ class PortalLaunchUrlTest {
     private val root = "$portal/?source=android-app#link=$nonce"
 
     @Test
+    fun disabledNativeIntegrationUsesTrustedPortalWithoutNonceOrEmptyFragment() {
+        assertEquals("$portal/?source=android-app", PortalLaunchUrl.build(null, portal, null))
+        assertEquals(
+            "$portal/profile?tab=account&source=android-app",
+            PortalLaunchUrl.build("$portal/profile?tab=account&source=external#link=old&li%6ek=other", portal, null),
+        )
+        assertEquals(
+            "$portal/?source=android-app",
+            PortalLaunchUrl.build("https://untrusted.example/path#link=caller", portal, null),
+        )
+    }
+
+    @Test
+    fun disabledNativeIntegrationPreservesUnrelatedFragmentWithoutPromotingQuestionMarkKey() {
+        assertEquals(
+            "$portal/requests?source=android-app#tab=leave&label=a%2Bb+two",
+            PortalLaunchUrl.build("$portal/requests#?link=caller&tab=leave&%6cink=other&label=a%2Bb+two", portal, null),
+        )
+        listOf("#&?link=unrelated", "#link=caller&?link=unrelated", "#??link=unrelated").forEach {
+            assertEquals(
+                "$portal/?source=android-app#&?link=unrelated",
+                PortalLaunchUrl.build("$portal/$it", portal, null),
+            )
+        }
+    }
+
+    @Test
     fun missingIncomingUrlUsesPortalRoot() {
         assertEquals(root, PortalLaunchUrl.build(null, portal, nonce))
         assertEquals(root, PortalLaunchUrl.build("", portal, nonce))

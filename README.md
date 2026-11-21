@@ -1,8 +1,18 @@
 # FAIPCO Portal Android — Production
 
-Private source repository: `milad-mma/faipco-portal-android` (create it first). This is a clean import of the existing Android source, not a fork with old Git history. The app connects to `https://portal.faipco.ir`.
+Private source repository: `milad-mma/faipco-portal-android`. Update the existing repository with this source package. The original repository was initialized as a clean import without the legacy Git history. The app connects to `https://portal.faipco.ir`.
 
 This revision improves automatic device linking using the **existing** portal API; it contains Android changes only. The production signing key already generated for this repository must be reused. Persian setup notes, behavior and acceptance checks are in [AUTOLINK-FA.md](AUTOLINK-FA.md).
+
+## Startup and existing-session continuity
+
+The launcher now uses Android Browser Helper's supported asynchronous launch hook. Browser selection and durable linking-nonce preparation run on IO after the library's duplicate/task/restoration guards; the browser handoff remains on the UI thread. Cancellation discards only its own unlaunched attempt, concurrent launches are coordinated through the actual browser completion callback, and a storage failure opens a sanitized portal URL without fabricating a device registration. Process maintenance and setup-screen account/queue snapshots also run off the UI thread. A ten-second bound covers browser service/splash handoff only; a stuck connection is closed before ABH's normal Custom Tab fallback uses the same validated URL/provider. It is not a page-load or portal HTTP timeout.
+
+A cached master-off state opens the portal without initializing protected device credentials or generating a linking nonce. Native workers check the switch before accessing their credentials; a public periodic feature refresh remains active so an administrator can re-enable integration. Successful concurrent feature checks are coalesced for five seconds in-process; an explicit feature-off response invalidates an older cached snapshot.
+
+Browser choice preserves a supported remembered provider or the certificate-bound provider recorded by an earlier ABH version. A genuinely fresh installation prefers supported Chrome Stable, which lets the same Chrome profile's existing portal/PWA session remain available. Unsupported or removed browsers fall back through ABH's capability-aware selection. Setup may start optional asynchronous browser prewarming while the user grants permissions; portal entry never waits for it. Browser data is never copied or cleared.
+
+**This is not a guarantee that all Web Push setup edge cases are solved without portal changes.** The existing frontend only attempts automatic subscription at login or initial panel mount. It needs foreground/permission/connectivity reconciliation to reliably recover in the same document without logout/login. The portal's duplicate session restoration and missing refresh-request timeout are also recorded for a future frontend change. All exact findings, acceptance scenarios and boundaries are in [AUTOMATIC-SETUP-AND-PERFORMANCE-FA.md](AUTOMATIC-SETUP-AND-PERFORMANCE-FA.md). No portal source, signing key, dependency version or production workflow changed.
 
 ## Independent entry requirements and portal-style setup
 
@@ -11,6 +21,10 @@ The native setup screen now uses the supplied portal's Vazirmatn font, real logo
 Android now supports independent required/optional policies for fine location, background location, location services, notifications, battery optimization and OEM autostart confirmation. Shipped defaults are unchanged: notifications required; all other items optional. A required background-location item implies its foreground prerequisite, which is explained in the UI. Autostart remains user confirmation only, never a verified OS grant.
 
 **The portal was not modified and does not yet have these administrative switches.** The app is prepared to accept an additive future `permission_policy` field on the existing public `/api/v1/mobile/app/latest` response. Legacy responses use bundled defaults; invalid/future-version policies or failed requests preserve the last valid configuration. Master-off overrides all native entry requirements. Independent build defaults are documented in `gradle.properties`. This controls native entry only and does not remove existing portal-side gates. See [PERMISSIONS-AND-DESIGN-FA.md](PERMISSIONS-AND-DESIGN-FA.md) for the exact future contract, dependencies, limitations and release instructions.
+
+### Recorded portal navigation changes — not implemented
+
+The user requested that the unified app/permissions page be reached from the user panel in place of the current notification-status/enable-notifications option. The existing user-facing Android app page must merge into that page, and its duplicate entry under Attendance must disappear for all current user roles. Notification activation remains available inside the unified page. These portal requirements remain documentation only; no portal route, menu or live setting was changed. The native startup changes described above do require building and installing an updated APK.
 
 ## Automatic attendance without notifications
 
@@ -24,14 +38,16 @@ This build defaults to `requireLocationOnEntry=false` in `gradle.properties`. Fi
 
 **The existing portal has its own location gate.** This Android change alone does not remove that gate for non-exempt employees. The existing **Android app → Exemptions** panel can temporarily exempt selected employees while preserving automatic device linking, but it also removes their required-app/browser restriction. There is no existing portal setting that makes only location optional while retaining that restriction. No portal source or live settings were changed. Read [LOCATION-OPTIONAL-FA.md](LOCATION-OPTIONAL-FA.md) before deploying this build.
 
-## Important: fresh signing key and installation
+## Production identity and the existing signing key
 
-- This project deliberately uses a **NEW signing key**. Previous APKs signed with another key **cannot be updated** by this one.
-- `applicationId` is still `ir.faipco.portal` for compatibility with portal links/APIs. Therefore uninstall the previously installed application with the same ID before installing the new APK. Uninstalling removes its local app data and any unsent local attendance events; **sync/verify all pending attendance events first**.
+- This repository's production signing key was already created during bootstrap. **Reuse that same key for this update and future releases.** An existing production installation signed with that key can be updated in place with a higher version code.
+- `applicationId` remains `ir.faipco.portal`. Only a legacy installation signed with a different key requires a separate migration/uninstall; it cannot be updated with the production key. Uninstalling removes its local app data and unsent attendance events, so reconcile those before a legacy migration. Do not uninstall the current same-key production app merely to apply this source update.
 - To allow old and new apps to coexist, a different `applicationId` is required, plus changes to Android intent handlers, portal pairing and Digital Asset Links. This package does **not** make that change.
 - Never commit the private key, password, base64 key, or secrets to Git.
 
 ## Step 1 — Create the private GitHub repository
+
+These bootstrap steps are retained for a new environment. If this repository and its production key already exist, keep them and proceed to building an updated APK in Step 4.
 
 Create an **empty, Private** repository called `faipco-portal-android` under `milad-mma`. Do not add a GitHub README or .gitignore. Extract this archive and upload its contents as repository root, including hidden `.github/`. Or run:
 
@@ -88,9 +104,9 @@ For Android TWA, add the SHA-256 **signing certificate** fingerprint to the port
 
 If existing trusted apps or fingerprints are in the file, retain their entries unless intentionally revoking them. Verify the JSON is served publicly over HTTPS without redirect at this exact well-known path. A mismatch makes the TWA open with browser UI rather than trusted fullscreen behavior.
 
-## Step 4 — Build the first APK using GitHub Actions
+## Step 4 — Build or update the production APK using GitHub Actions
 
-GitHub > Actions > **Build Production APK** > Run workflow, with `version_code = 10001` and `version_name = 1.0.1`. The output is an artifact containing the signed APK and SHA256SUMS.txt. Each subsequent *published* APK must have a strictly higher `version_code` (e.g. 10002). `versionName` is display-only.
+GitHub > Actions > **Build Production APK** > Run workflow. For an update, set `version_code` strictly higher than the last published APK and choose the display `version_name`. The values `version_code = 10001` and `version_name = 1.0.1` are first-release examples only; if `10001` has already been published, use at least `10002`. The output is an artifact containing the signed APK and SHA256SUMS.txt. `versionName` is display-only.
 
 The build no longer runs on every push to prevent accidental production APK builds. The GitHub Actions workflow requires secrets and explicitly supplied version metadata. It runs the Android unit tests before producing the signed release; a failing test stops the release job.
 
@@ -113,7 +129,7 @@ The Node.js 20 / setup-java v4 warnings from an older successful run do not requ
 
 On a genuine portal launch, Android supplies a random nonce in the URL fragment. The existing portal frontend recognizes the Android referrer and, after employee login, claims that nonce through `POST /api/v1/mobile/link`. Android polls `POST /api/v1/mobile/devices/register` and saves the returned device token and device ID. The user does not copy or enter a pairing code in this normal path. Login credentials remain in the browser's normal login flow.
 
-The launcher now creates a nonce only when Android Browser Helper actually requests a launch URL. Incoming links must use the exact configured HTTPS origin. Existing path, query and fragment values are preserved while the native `source` and `link` parameters take precedence. This prevents an activity recreation or unrelated incoming URL from replacing or exposing the pending link.
+When native integration is enabled, the launcher prepares a fresh durable nonce on IO only after Android Browser Helper permits a real launch. Incoming links must use the exact configured HTTPS origin. Existing path, query and fragment values are preserved while the native `source` and `link` parameters take precedence. An unlaunched attempt is cleaned up by its own ID; a newer attempt or issued credential is not erased. With cached integration off, no nonce is generated and caller-supplied `link` values are stripped.
 
 Pending attempts survive process restarts and use a 30-minute, monotonic-clock waiting window. Network and temporary server failures retry through WorkManager in short bounded slices. This is an overall waiting window, not a promise of immediate execution or an extension of the server's own code lifetime. A reboot or expired/consumed code requires a fresh launch.
 
@@ -131,7 +147,13 @@ Attendance and connectivity queues no longer discard their oldest entries merely
 - If the web claim fails, an initial password change prevents it, or the server consumes a registration code but its response is lost, the current portal protocol may require closing and reopening the app. There is no server-side token-recovery/idempotency endpoint to fix those cases entirely in Android.
 - Do not distribute the APK before checking login, pairing and background behavior on a real device against the production portal.
 
-## Validation of this revision
+## Validation of the current startup update
+
+On 2026-11-19, all **133 Android unit/Robolectric tests passed** across 13 suites, with zero failures, errors or skipped tests. This includes the previous 98 tests and 35 additional browser-provider, asynchronous startup, launch/cancellation ordering, feature-cache, safe-URL and setup responsiveness cases. Both `:app:assembleDebug` and `:app:minifyReleaseWithR8` completed successfully on this source, using Gradle 8.7, Android SDK 34/build tools 34.0.0 and Java 17. Environment-specific toolchain/network setup is outside the project and is not included in the source ZIP.
+
+The production signing/build configuration, dependency versions and GitHub workflows were compared to the supplied Android baseline and are unchanged. All 663 extracted portal files were compared byte-for-byte with their supplied ZIP and are unchanged. No production signing key was read, no production APK was signed locally, and no live portal account or physical Android device was used. The tests do not measure real-phone launch speed or prove end-to-end browser session/Push delivery; the acceptance scenarios and deferred frontend changes are in [AUTOMATIC-SETUP-AND-PERFORMANCE-FA.md](AUTOMATIC-SETUP-AND-PERFORMANCE-FA.md).
+
+## Previous baseline validation
 
 On 2026-11-19, all **98 Android tests passed**, with no failed or skipped tests: the previous 64 regression cases, 25 new independent-policy/cache/permission-gate cases, and 9 native setup-screen layout/render/interaction cases. `:app:assembleDebug` and `:app:minifyReleaseWithR8` also completed successfully on the final source. Local validation used Gradle 8.7, Android SDK 34/build tools 34.0.0 and OpenJDK 21 with Java/Kotlin target 17; the GitHub workflow remains on Java 17. Environment-specific local network configuration is not part of the source package.
 

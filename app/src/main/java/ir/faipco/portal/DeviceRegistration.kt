@@ -19,6 +19,9 @@ internal object DeviceRegistration {
     }
 
     suspend fun automatic(ctx: Context, attemptId: String): LinkResult = mutex.withLock {
+        // A worker may have waited behind another registration after checking the
+        // master switch. Recheck before opening protected state or sending a request.
+        if (!Prefs.featureEnabled(ctx)) return@withLock LinkResult.FINISHED
         val pending = Prefs.pendingLink(ctx)?.takeIf { it.id == attemptId }
             ?: return@withLock LinkResult.FINISHED
         if (AutoLinkPolicy.expired(pending.createdElapsedMs, pending.bootCount, Clock.elapsed(), Clock.bootCount(ctx))) {

@@ -13,8 +13,8 @@ import java.util.Locale
 object PortalLaunchUrl {
     private val noncePattern = Regex("^[A-Za-z0-9_-]{16,100}$")
 
-    fun build(incomingUrl: String?, portalUrl: String, nonce: String): String {
-        require(noncePattern.matches(nonce)) { "Invalid native linking nonce" }
+    fun build(incomingUrl: String?, portalUrl: String, nonce: String?): String {
+        require(nonce == null || noncePattern.matches(nonce)) { "Invalid native linking nonce" }
         val portal = parse(portalUrl)
         require(portal != null && isHttpsAuthority(portal)) { "Invalid configured HTTPS portal origin" }
         require(portal.rawPath.isNullOrEmpty() || portal.rawPath == "/") { "Portal configuration must name an origin" }
@@ -33,10 +33,14 @@ object PortalLaunchUrl {
         // URLSearchParams strips exactly one literal leading '?' from its input. Put
         // our nonce first so an unrelated '?link' field cannot become the first field
         // after filtering and then be reinterpreted as 'link' by the portal.
-        val fragment = replaceFormKey(
+        var fragment = replaceFormKey(
             trusted?.rawFragment?.removePrefix("?"), "link", nonce, prepend = true,
         )
-        return "$origin$path?$query#$fragment"
+        // With native integration off there is no generated nonce to act as the first
+        // field. Keep a remaining literal '?link' from becoming a real 'link' field
+        // when URLSearchParams strips its one leading '?'. Caller values never link.
+        if (nonce == null && fragment.startsWith("?")) fragment = "&$fragment"
+        return "$origin$path?$query" + if (fragment.isEmpty()) "" else "#$fragment"
     }
 
     private fun parse(value: String): URI? = runCatching { URI(value) }.getOrNull()
@@ -49,11 +53,12 @@ object PortalLaunchUrl {
             (uri.port == -1 || uri.port in 1..65535)
 
     /** Match keys as URLSearchParams does, while preserving other raw encoded values. */
-    private fun replaceFormKey(raw: String?, key: String, value: String, prepend: Boolean = false): String {
+    private fun replaceFormKey(raw: String?, key: String, value: String?, prepend: Boolean = false): String {
         val kept = raw.orEmpty().split('&').filter { part ->
             part.isNotEmpty() && decodeKey(part.substringBefore('=')) != key
         }
         // key/value here are fixed ASCII tokens or a validated URL-safe nonce.
+        if (value == null) return kept.joinToString("&")
         val replacement = "$key=$value"
         return (if (prepend) listOf(replacement) + kept else kept + replacement).joinToString("&")
     }

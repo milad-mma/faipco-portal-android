@@ -18,6 +18,7 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -52,12 +53,20 @@ class SetupActivity : AppCompatActivity() {
     private lateinit var screen: SetupScreen
     private var pairing = false
     private var pairError: String? = null
+    private data class AccountSnapshot(val connected: Boolean, val heldEvents: Int)
+    private var accountSnapshot: AccountSnapshot? = null
+    private var accountRefresh: Job? = null
 
     private val prefs by lazy { getSharedPreferences("faipco", MODE_PRIVATE) }
     private val settingsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if ((key == "permission_policy" || key == "feature_enabled") && ::screen.isInitialized) {
             // Always post: a SharedPreferences callback may run while the policy lock is held.
-            screen.post { if (!isFinishing && !isDestroyed) refresh() }
+            screen.post {
+                if (!isFinishing && !isDestroyed) {
+                    refreshAccountSnapshot()
+                    refresh()
+                }
+            }
         }
     }
 
@@ -79,8 +88,25 @@ class SetupActivity : AppCompatActivity() {
             isAppearanceLightNavigationBars = !dark
         }
         buildUi()
+        prepareBrowser()
         handleIntent(intent)
         refreshSettings()
+    }
+
+    /** Warm the same browser while the user handles permissions; never wait for it to open the portal. */
+    private fun prepareBrowser() {
+        lifecycleScope.launch {
+            try {
+                val provider = withContext(Dispatchers.IO) {
+                    BrowserProvider.select(applicationContext)
+                }
+                if (!isFinishing && !isDestroyed) BrowserProvider.warmUp(applicationContext, provider)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Optional preparation must not prevent permissions or a normal browser launch.
+            }
+        }
     }
 
     /**
@@ -127,10 +153,42 @@ class SetupActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        refreshAccountSnapshot()
         refresh()
         // هر بار برگشت به این صفحه (مثلاً از تنظیمات گوشی): ثبت محدوده‌ها و گزارش وضعیت
-        if (Prefs.featureEnabled(this) && Prefs.deviceToken(this) != null) Work.syncNow(this, forceRegister = false)
+        lifecycleScope.launch(Dispatchers.IO) {
+            if (Prefs.featureEnabled(applicationContext) && Prefs.deviceToken(applicationContext) != null) {
+                Work.syncNow(applicationContext, forceRegister = false)
+            }
+        }
         if (onboarding) continueOnboarding()
+    }
+
+    /** Protected credentials and queue scans must not block the first permission-screen frame. */
+    private fun refreshAccountSnapshot() {
+        accountRefresh?.cancel()
+        if (!Prefs.featureEnabled(this)) {
+            accountSnapshot = null
+            return
+        }
+        accountRefresh = lifecycleScope.launch {
+            val snapshot = withContext(Dispatchers.IO) {
+                try {
+                    if (!Prefs.featureEnabled(applicationContext)) null else {
+                        val session = Prefs.session(applicationContext)
+                        AccountSnapshot(session != null, Prefs.heldEventCount(applicationContext, session))
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null // Unknown status must not prevent normal portal entry.
+                }
+            }
+            if (!isFinishing && !isDestroyed && Prefs.featureEnabled(this@SetupActivity)) {
+                accountSnapshot = snapshot
+                refresh()
+            }
+        }
     }
 
     // ------------------------------------------------------------------ حالت شروع (اولین اجرا)
@@ -196,6 +254,7 @@ class SetupActivity : AppCompatActivity() {
             }
             pairing = false
             pairError = error
+            refreshAccountSnapshot()
             refresh()
         }
     }
@@ -214,7 +273,7 @@ class SetupActivity : AppCompatActivity() {
 
     private fun done(step: Step): Boolean = step.permission?.let {
         DeviceState.permissionGranted(this, it)
-    } ?: (Prefs.deviceToken(this) != null)
+    } ?: (accountSnapshot?.connected == true)
 
     private fun nextMissing(): Step? = Step.values().firstOrNull {
         applicable(it) && requiredForEntry(it) && !done(it)
@@ -239,6 +298,7 @@ class SetupActivity : AppCompatActivity() {
             step == Step.ACCOUNT && pairing -> "در حال اتصال…"
             step == Step.ACCOUNT && pairError != null -> pairError!!
             step == Step.ACCOUNT && granted -> "گوشی متصل است"
+            step == Step.ACCOUNT && accountSnapshot == null -> "در حال بررسی اتصال…"
             step == Step.ACCOUNT -> "پس از ورود به حساب متصل می‌شود"
             step == Step.AUTOSTART && granted -> "تأییدشده توسط شما"
             granted -> "فعال است"
@@ -274,7 +334,7 @@ class SetupActivity : AppCompatActivity() {
         val enabled = Prefs.featureEnabled(this)
         val missing = nextMissing()
         val models = Step.values().filter { it != Step.ACCOUNT && applicable(it) }.map(::rowModel)
-        val held = Prefs.heldEventCount(this)
+        val held = accountSnapshot?.heldEvents ?: 0
         screen.render(SetupScreenState(
             summary = when {
                 !enabled -> "پرتال آمادهٔ استفاده است"
@@ -284,8 +344,9 @@ class SetupActivity : AppCompatActivity() {
             explanation = when {
                 !enabled -> "امکانات اختصاصی اندروید فعلاً غیرفعال است؛ می‌توانید وارد پرتال شوید."
                 missing != null -> "موارد دارای برچسب «الزامی» را فعال کنید. دسترسی‌های اختیاری را می‌توانید بعداً تنظیم کنید."
-                Prefs.deviceToken(this) == null -> "وارد حساب پرتال شوید؛ اتصال این گوشی به حساب شما خودکار انجام می‌شود."
-                else -> "گوشی به حساب شما متصل است. می‌توانید به پرتال برگردید یا دسترسی‌های اختیاری را بررسی کنید."
+                accountSnapshot?.connected == true -> "گوشی به حساب شما متصل است. می‌توانید به پرتال برگردید یا دسترسی‌های اختیاری را بررسی کنید."
+                accountSnapshot == null -> "می‌توانید پرتال را باز کنید؛ وضعیت اتصال گوشی در پس‌زمینه بررسی می‌شود."
+                else -> "پرتال را باز کنید؛ اتصال این گوشی به حساب فعال شما خودکار انجام می‌شود."
             },
             rows = models,
             account = if (applicable(Step.ACCOUNT)) rowModel(Step.ACCOUNT) else null,
