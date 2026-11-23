@@ -171,3 +171,8 @@ All 663 extracted portal files were compared against the supplied portal ZIP and
 ## گزارش شکست تست GitHub Actions
 
 اگر `:app:testDebugUnitTest` شکست خورد، راهنمای [CI-TEST-FAILURE-FA.md](CI-TEST-FAILURE-FA.md) را ببینید. Workflow گزارش شکست را در خروجی و Artifact ارائه می‌کند.
+
+
+## رفع خطای Robolectric / Maven Central (HTTP 429)
+
+جزئیات و راهنمای اجرای مجدد در فایل [`CI-MAVEN-429-FIX-FA.md`](CI-MAVEN-429-FIX-FA.md) آمده است.

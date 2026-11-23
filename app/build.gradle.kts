@@ -66,6 +66,17 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // Robolectric runtime Android SDK JARs are fetched separately from Gradle dependencies.
+        // repo1.maven.org returned HTTP 429 on GitHub Actions for Android 15 instrumented SDK.
+        // Use Google's read-only Maven Central mirror, which Robolectric itself uses on CI.
+        unitTests.all {
+            it.systemProperty(
+                "robolectric.dependency.repo.url",
+                (project.findProperty("robolectricRuntimeRepositoryUrl") as String?)
+                    ?: "https://maven-central.storage-download.googleapis.com/maven2/",
+            )
+            it.systemProperty("robolectric.dependency.repo.id", "mavenCentralMirror")
+        }
     }
 
     lint {
