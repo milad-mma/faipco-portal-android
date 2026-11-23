@@ -34,3 +34,7 @@ Attendance and unread-notice counts require an authenticated data source accessi
 ## Validation scope
 
 The XML, manifest links and path parity with the original shortcuts can be validated statically. The new unit test verifies these constraints. A device/launcher test and GitHub CI build are required before calling it production-tested.
+
+## Fix for Launcher `Can't load widget` (1.0.5)
+
+Version 1.0.4 used a plain `<View>` divider, which Android RemoteViews cannot inflate. The 1.0.5 patch uses an allowed `TextView` divider and adds a whitelist regression test. See [WIDGET-FIX-REMOTE-VIEWS-FA.md](WIDGET-FIX-REMOTE-VIEWS-FA.md).

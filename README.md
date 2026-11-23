@@ -185,3 +185,7 @@ All 663 extracted portal files were compared against the supplied portal ZIP and
 ### Native home-screen quick access widget (1.0.4)
 
 The Android widget displays the FAIPCO app icon and the same four app-routed portal destinations as the launcher long-press shortcuts. The layout explicitly anchors icons to the physical right, including on English-language phones. The widget works locally without new backend endpoints or permissions. See `WIDGET-QUICK-ACCESS.md` for install and testing instructions.
+
+## Home-screen widget display fix (1.0.5)
+
+If Android Launcher displays `Can't load widget` on version 1.0.4, apply the XML divider fix; the widget now uses only RemoteViews-supported classes. See [WIDGET-FIX-REMOTE-VIEWS-FA.md](WIDGET-FIX-REMOTE-VIEWS-FA.md). Existing portal integration and signing key are unchanged.

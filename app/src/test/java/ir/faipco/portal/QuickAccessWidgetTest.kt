@@ -83,6 +83,34 @@ class QuickAccessWidgetTest {
         assertEquals("true", headerIcon.a("layout_alignParentRight"))
     }
 
+
+    @Test fun widgetLayoutOnlyUsesRemoteViewsSupportedClasses() {
+        // A normal Android layout accepts <View>, but a launcher inflates widgets
+        // through RemoteViews, which explicitly rejects android.view.View.
+        // This regression check prevents a widget that compiles but says
+        // "Can't load widget" when installed on the home screen.
+        val supported = setOf(
+            "LinearLayout", "RelativeLayout", "FrameLayout", "GridLayout",
+            "TextView", "ImageView", "Button", "ImageButton", "ProgressBar",
+            "TextClock", "Chronometer", "AnalogClock", "ViewFlipper",
+            "ListView", "GridView", "StackView", "AdapterViewFlipper",
+        )
+        val layout = xml("src/main/res/layout/faipco_quick_access_widget.xml")
+        val elements = layout.getElementsByTagName("*")
+        for (i in 0 until elements.length) {
+            val element = elements.item(i) as Element
+            assertTrue(
+                "Unsupported RemoteViews tag <${element.tagName}> in widget layout",
+                element.tagName in supported,
+            )
+        }
+        assertEquals(1, layout.getElementsByTagName("TextView").let { nodes ->
+            (0 until nodes.length).count {
+                (nodes.item(it) as Element).a("id") == "@+id/widget_divider"
+            }
+        })
+    }
+
     @Test fun widgetUsesExactSameFourPortalRoutesAsExistingLongPressShortcuts() {
         val expected = listOf("/my-dashboard", "/requests", "/notices", "/profile")
         val links = WidgetDestinations.links

@@ -58,11 +58,15 @@
         </LinearLayout>
     </RelativeLayout>
 
-    <View
+    <!-- RemoteViews widgets cannot inflate a plain android.view.View.
+         TextView is supported on every Android version this app targets. -->
+    <TextView
+        android:id="@+id/widget_divider"
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:layout_marginTop="2dp"
-        android:background="@color/widget_border_color" />
+        android:background="@color/widget_border_color"
+        android:importantForAccessibility="no" />
 
     <RelativeLayout
         android:id="@+id/widget_dashboard_row"
