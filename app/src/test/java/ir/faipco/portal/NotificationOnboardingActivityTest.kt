@@ -52,7 +52,11 @@ class NotificationOnboardingActivityTest {
         Intent(app, SetupActivity::class.java)
             .putExtra(SetupActivity.EXTRA_ONBOARDING, true)
             .putExtra(SetupActivity.EXTRA_AUTO_REQUEST_NOTIFICATIONS, true),
-    ).create().start().resume()
+    )
+        // onResume() schedules the first-run permission request via screen.post.
+        // In Robolectric, a resumed Activity has no attached window until visible().
+        // Without this step the View's pending Runnable never reaches the main looper.
+        .create().start().resume().visible()
 
     @Test fun disabledNativeFeatureStillShowsRuntimePromptAndEntersPortalAfterGrant() {
         val controller = start()
