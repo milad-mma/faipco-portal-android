@@ -1,3 +1,5 @@
+> **Latest widget (1.0.6):** Four links are now a responsive 2×2 RTL grid with press ripple, a larger app icon and a wide-short landscape mode. Use versionCode **10006** (or higher than the installed release). Full instructions: [WIDGET-2X2-RTL-FA.md](WIDGET-2X2-RTL-FA.md). Earlier 1.0.4/1.0.5 notes remain below as history.
+
 # FAIPCO native home-screen quick access widget (test release)
 
 This release adds a static **Android home-screen widget** for the same four working long-press shortcuts. No portal source files or APIs are changed.

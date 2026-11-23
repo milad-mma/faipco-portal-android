@@ -189,3 +189,7 @@ The Android widget displays the FAIPCO app icon and the same four app-routed por
 ## Home-screen widget display fix (1.0.5)
 
 If Android Launcher displays `Can't load widget` on version 1.0.4, apply the XML divider fix; the widget now uses only RemoteViews-supported classes. See [WIDGET-FIX-REMOTE-VIEWS-FA.md](WIDGET-FIX-REMOTE-VIEWS-FA.md). Existing portal integration and signing key are unchanged.
+
+## Native 2x2 widget refresh (1.0.6)
+
+The four existing widget destinations now render in two rows of two, with touch ripple, smaller exterior padding, a larger FAIPCO icon and responsive compact/wide layouts. For supported Android 12+ launchers the widget uses size-aware RemoteViews; older Android versions receive portrait/landscape variants. The widget has no server dependencies. See `WIDGET-2X2-RTL-FA.md`.

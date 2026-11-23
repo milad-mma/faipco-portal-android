@@ -5,4 +5,5 @@
     <color name="widget_border_color">#344B62</color>
     <color name="widget_title_color">#F4F7FB</color>
     <color name="widget_muted_color">#BDCBD8</color>
+    <color name="widget_ripple_color">#6698CFFC</color>
 </resources>

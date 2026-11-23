@@ -11,8 +11,8 @@
     <string name="shortcut_profile_short">پنل کاربری</string>
     <string name="shortcut_profile_long">پنل کاربری</string>
     <string name="widget_title">دسترسی سریع</string>
-    <string name="widget_header_title">پرتال فواد الیاف</string>
+    <string name="widget_header_title">سامانه مدیریت پرسنل فایپکو</string>
     <string name="widget_header_subtitle">دسترسی سریع</string>
-    <string name="widget_header_description">پرتال فواد الیاف</string>
+    <string name="widget_header_description">سامانه مدیریت پرسنل فایپکو</string>
     <string name="widget_description">میان‌برهای سریع داشبورد، کارتابل درخواست، اطلاعیه‌ها و پنل کاربری</string>
 </resources>

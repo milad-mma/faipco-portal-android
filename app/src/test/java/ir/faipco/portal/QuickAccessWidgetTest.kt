@@ -52,7 +52,7 @@ class QuickAccessWidgetTest {
     @Test fun widgetMetadataUsesRealLayoutWithoutBackgroundPolling() {
         val info = xml("src/main/res/xml/faipco_quick_access_widget_info.xml").documentElement
         assertEquals("appwidget-provider", info.tagName)
-        assertEquals("@layout/faipco_quick_access_widget", info.a("initialLayout"))
+        assertEquals("@layout/faipco_quick_access_widget_compact", info.a("initialLayout"))
         assertEquals("@drawable/widget_quick_access_preview", info.a("previewImage"))
         assertEquals("0", info.a("updatePeriodMillis"))
         assertEquals("home_screen", info.a("widgetCategory"))
@@ -61,54 +61,82 @@ class QuickAccessWidgetTest {
         source("src/main/res/drawable-nodpi/widget_quick_access_preview.png")
     }
 
-    @Test fun iconsArePhysicallyRightAndPersianTextRightAlignedEvenOnEnglishPhones() {
-        val layout = xml("src/main/res/layout/faipco_quick_access_widget.xml")
-        assertEquals("rtl", layout.documentElement.a("layoutDirection"))
-        for (name in listOf("dashboard", "requests", "notices", "profile")) {
-            val rowId = "@+id/widget_${name}_row"
-            val row = layout.getElementsByTagName("RelativeLayout")
-            val relative = (0 until row.length).map { row.item(it) as Element }
-                .single { it.a("id") == rowId }
-            assertEquals("rtl", relative.a("layoutDirection"))
-            val icon = relative.getElementsByTagName("ImageView").item(0) as Element
-            val label = relative.getElementsByTagName("TextView").item(0) as Element
-            assertEquals("true", icon.a("layout_alignParentRight"))
-            assertEquals("@id/widget_${name}_icon", label.a("layout_toLeftOf"))
-            assertEquals("rtl", label.a("textDirection"))
-            assertTrue(label.a("gravity").contains("right"))
-            assertEquals("@string/shortcut_${name}_long", label.a("text"))
+    private val layouts = listOf(
+        "src/main/res/layout/faipco_quick_access_widget.xml",
+        "src/main/res/layout/faipco_quick_access_widget_compact.xml",
+        "src/main/res/layout/faipco_quick_access_widget_wide.xml",
+    )
+
+    @Test fun everySizeHasExactlyTwoRowsOfTwoShortcuts() {
+        for (path in layouts) {
+            val layout = xml(path)
+            assertEquals("rtl", layout.documentElement.a("layoutDirection"))
+            for (rowId in listOf("top", "bottom")) {
+                val rows = layout.getElementsByTagName("LinearLayout")
+                val row = (0 until rows.length).map { rows.item(it) as Element }
+                    .single { it.a("id") == "@+id/widget_grid_row_$rowId" }
+                assertEquals("horizontal", row.a("orientation"))
+                val tiles = (0 until row.childNodes.length).mapNotNull { row.childNodes.item(it) as? Element }
+                    .filter { it.tagName == "RelativeLayout" }
+                assertEquals("Two tiles in grid row $rowId ($path)", 2, tiles.size)
+            }
         }
-        val headerIcon = layout.getElementsByTagName("ImageView").item(0) as Element
-        assertEquals("@mipmap/ic_launcher", headerIcon.a("src"))
-        assertEquals("true", headerIcon.a("layout_alignParentRight"))
     }
 
+    @Test fun everySizeKeepsTheFourButtonsAndRightAlignedPersianIcons() {
+        for (path in layouts) {
+            val layout = xml(path)
+            for (name in listOf("dashboard", "requests", "notices", "profile")) {
+                val row = layout.getElementsByTagName("RelativeLayout")
+                val relative = (0 until row.length).map { row.item(it) as Element }
+                    .single { it.a("id") == "@+id/widget_${name}_row" }
+                assertEquals("rtl", relative.a("layoutDirection"))
+                assertEquals("@drawable/widget_quick_link_background", relative.a("background"))
+                assertEquals("true", relative.a("clickable"))
+                val icon = relative.getElementsByTagName("ImageView").item(0) as Element
+                val label = relative.getElementsByTagName("TextView").item(0) as Element
+                assertEquals("true", icon.a("layout_alignParentRight"))
+                assertEquals("@id/widget_${name}_icon", label.a("layout_toLeftOf"))
+                assertEquals("rtl", label.a("textDirection"))
+                assertEquals("@string/shortcut_${name}_long", label.a("text"))
+            }
+            val allIcons = layout.getElementsByTagName("ImageView")
+            assertTrue((0 until allIcons.length).any {
+                (allIcons.item(it) as Element).a("src") == "@mipmap/ic_launcher"
+            })
+        }
+    }
 
-    @Test fun widgetLayoutOnlyUsesRemoteViewsSupportedClasses() {
-        // A normal Android layout accepts <View>, but a launcher inflates widgets
-        // through RemoteViews, which explicitly rejects android.view.View.
-        // This regression check prevents a widget that compiles but says
-        // "Can't load widget" when installed on the home screen.
+    @Test fun widgetLayoutsOnlyUseRemoteViewsSupportedClasses() {
         val supported = setOf(
             "LinearLayout", "RelativeLayout", "FrameLayout", "GridLayout",
             "TextView", "ImageView", "Button", "ImageButton", "ProgressBar",
             "TextClock", "Chronometer", "AnalogClock", "ViewFlipper",
             "ListView", "GridView", "StackView", "AdapterViewFlipper",
         )
-        val layout = xml("src/main/res/layout/faipco_quick_access_widget.xml")
-        val elements = layout.getElementsByTagName("*")
-        for (i in 0 until elements.length) {
-            val element = elements.item(i) as Element
-            assertTrue(
-                "Unsupported RemoteViews tag <${element.tagName}> in widget layout",
-                element.tagName in supported,
-            )
-        }
-        assertEquals(1, layout.getElementsByTagName("TextView").let { nodes ->
-            (0 until nodes.length).count {
-                (nodes.item(it) as Element).a("id") == "@+id/widget_divider"
+        for (path in layouts) {
+            val elements = xml(path).getElementsByTagName("*")
+            for (i in 0 until elements.length) {
+                val element = elements.item(i) as Element
+                assertTrue("Unsupported RemoteViews tag <${element.tagName}> in $path", element.tagName in supported)
             }
-        })
+        }
+    }
+
+    @Test fun buttonHasNativeRippleFeedbackAndLongPersianBrandName() {
+        assertEquals("ripple", xml("src/main/res/drawable/widget_quick_link_background.xml").documentElement.tagName)
+        assertEquals("shape", xml("src/main/res/drawable/widget_quick_link_base.xml").documentElement.tagName)
+        val names = xml("src/main/res/values/strings.xml")
+        val strings = names.getElementsByTagName("string")
+        val title = (0 until strings.length).map { strings.item(it) as Element }
+            .single { it.getAttribute("name") == "widget_header_title" }
+        assertEquals("سامانه مدیریت پرسنل فایپکو", title.textContent)
+    }
+
+    @Test fun responsiveLayoutsSelectWideWhenLandscapeIsShort() {
+        assertEquals(R.layout.faipco_quick_access_widget_wide, WidgetSizePolicy.layout(465f, 120f))
+        assertEquals(R.layout.faipco_quick_access_widget_compact, WidgetSizePolicy.layout(250f, 140f))
+        assertEquals(R.layout.faipco_quick_access_widget, WidgetSizePolicy.layout(320f, 220f))
     }
 
     @Test fun widgetUsesExactSameFourPortalRoutesAsExistingLongPressShortcuts() {
