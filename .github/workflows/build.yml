@@ -53,7 +53,64 @@ jobs:
           set -eu
           umask 077
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/faipco-release.jks"
-      - name: Test and build signed release
+      - name: Run Android unit tests
+        id: unit_tests
+        env:
+          FAIPCO_VERSION_CODE: ${{ inputs.version_code }}
+          FAIPCO_VERSION_NAME: ${{ inputs.version_name }}
+        run: gradle --no-daemon :app:testDebugUnitTest --stacktrace
+      - name: Show failed tests in Actions log
+        if: ${{ failure() && steps.unit_tests.outcome == 'failure' }}
+        shell: bash
+        run: |
+          python3 - <<'PYCODE'
+          import glob
+          import os
+          import xml.etree.ElementTree as ET
+
+          paths = sorted(glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml'))
+          if not paths:
+              print('No JUnit XML was produced; inspect the preceding Gradle log.')
+          failing = 0
+          for path in paths:
+              try:
+                  root = ET.parse(path).getroot()
+              except ET.ParseError as exc:
+                  print(f'Unable to read {path}: {exc}')
+                  continue
+              for case in root.iter('testcase'):
+                  error = case.find('failure')
+                  if error is None:
+                      error = case.find('error')
+                  if error is None:
+                      continue
+                  failing += 1
+                  klass = case.get('classname', '(unknown class)')
+                  name = case.get('name', '(unknown test)')
+                  msg = (error.get('message') or '').replace('\n', ' ').strip()
+                  kind = error.get('type') or 'Failure'
+                  print(f'\nFAILED: {klass}#{name}\n{kind}: {msg}')
+                  lines = (error.text or '').strip().splitlines()
+                  for line in lines[:35]:
+                      print(line)
+                  if len(lines) > 35:
+                      print('... (stack trace truncated; see downloadable report)')
+          print(f'\nFailing tests found: {failing}')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+              summary.write('\n### Android unit test report\n')
+              summary.write(f'{failing} failing tests. Download the test-report artifact for full details.\n')
+          PYCODE
+      - name: Upload failed unit test reports
+        if: ${{ failure() && steps.unit_tests.outcome == 'failure' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: android-failed-tests-${{ github.run_number }}
+          path: |
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Assemble signed release
         env:
           FAIPCO_VERSION_CODE: ${{ inputs.version_code }}
           FAIPCO_VERSION_NAME: ${{ inputs.version_name }}
@@ -61,7 +118,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease
+        run: gradle --no-daemon :app:assembleRelease
       - name: Package APK
         env:
           FAIPCO_VERSION_CODE: ${{ inputs.version_code }}

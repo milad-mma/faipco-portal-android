@@ -166,3 +166,8 @@ All 663 extracted portal files were compared against the supplied portal ZIP and
 ### درخواست اعلان در اولین اجرا
 
 در نسخهٔ اصلاح‌شده، اگر مجوز اعلانِ APK در اندروید ۱۳+ داده نشده باشد، پنجرهٔ رسمی اندروید در اولین اجرا باز می‌شود، حتی وقتی کلید کلی امکانات Native در پرتال خاموش است. جزئیات و سناریوهای تست: [`NOTIFICATION-FIRST-LAUNCH-FA.md`](NOTIFICATION-FIRST-LAUNCH-FA.md).
+
+
+## گزارش شکست تست GitHub Actions
+
+اگر `:app:testDebugUnitTest` شکست خورد، راهنمای [CI-TEST-FAILURE-FA.md](CI-TEST-FAILURE-FA.md) را ببینید. Workflow گزارش شکست را در خروجی و Artifact ارائه می‌کند.
