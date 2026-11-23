@@ -16,8 +16,12 @@ class EntryActivity : Activity() {
         // کلید اصلی و سیاست دسترسی در پس‌زمینه تازه می‌شوند؛ تصمیم این ورود از آخرین سیاست ذخیره‌شده است.
         // SetupActivity نیز از همان مسیر مشترک تازه‌سازی استفاده می‌کند. پرتال فعلی فقط پیش‌فرض‌ها را فعال می‌کند.
         Work.checkFeatureNow(this)
-        // قابلیت اپ اندروید در پرتال خاموش است ← دسترسی‌ای لازم نیست، مستقیم پرتال
-        val target = if (!Prefs.featureEnabled(this) || DeviceState.requiredGranted(this)) {
+        // اعلان های پرتال مستقل از کلید کلی حضور و غیاب هستند. اگر اندروید ۱۳+
+        // هنوز اجازه نگرفته، اولین ورود از صفحه بومی درخواست یک باره عبور می کند.
+        // این بررسی فقط تنظیمات عمومی را می خواند و ورود قبلی Chrome را تغییر نمی دهد.
+        val firstNotificationPrompt = NotificationOnboarding.shouldPrompt(this)
+        val target = if (!firstNotificationPrompt &&
+            (!Prefs.featureEnabled(this) || DeviceState.requiredGranted(this))) {
             Prefs.setOnboarded(this)
             // FLAG_ACTIVITY_NEW_TASK لازم است: بدون آن LauncherActivity خودش را در task جدید دوباره اجرا می‌کند و
             // نسخه‌ی دوم چون نسخه‌ی اول هنوز از بین نرفته (و آدرسی همراه ندارد) فوراً بسته می‌شود ← اپ باز نمی‌شد
@@ -25,6 +29,7 @@ class EntryActivity : Activity() {
         } else {
             Intent(this, SetupActivity::class.java)
                 .putExtra(SetupActivity.EXTRA_ONBOARDING, true)
+                .putExtra(SetupActivity.EXTRA_AUTO_REQUEST_NOTIFICATIONS, firstNotificationPrompt)
                 .putExtra(SetupActivity.EXTRA_TARGET_URI, intent?.data?.toString())
         }
         startActivity(target)

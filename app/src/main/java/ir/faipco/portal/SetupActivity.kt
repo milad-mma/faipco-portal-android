@@ -35,10 +35,14 @@ class SetupActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_ONBOARDING = "onboarding"
         const val EXTRA_TARGET_URI = "target_uri" // آدرس لینکی که اپ با آن باز شده بود (بعد از کامل شدن دسترسی‌ها)
+        const val EXTRA_AUTO_REQUEST_NOTIFICATIONS = "auto_request_notifications"
     }
 
     private var onboarding = false
     private var onboardingFinished = false
+    /** Android 13+ first-run consent is independent of the native attendance master switch. */
+    private var initialNotificationRequest = false
+    private var waitingForNotificationResult = false
     private var restoredOptionalExpanded: Boolean? = null
     private enum class Step(val permission: AppPermission?) {
         ACCOUNT(null),
@@ -72,6 +76,10 @@ class SetupActivity : AppCompatActivity() {
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            if (waitingForNotificationResult) {
+                waitingForNotificationResult = false
+                initialNotificationRequest = false
+            }
             refresh()
             if (onboarding) continueOnboarding()
         }
@@ -79,6 +87,9 @@ class SetupActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         onboarding = intent?.getBooleanExtra(EXTRA_ONBOARDING, false) == true
+        initialNotificationRequest = savedInstanceState?.getBoolean("initial_notification_request")
+            ?: (intent?.getBooleanExtra(EXTRA_AUTO_REQUEST_NOTIFICATIONS, false) == true)
+        waitingForNotificationResult = savedInstanceState?.getBoolean("waiting_for_notification_result", false) == true
         restoredOptionalExpanded = savedInstanceState?.getBoolean("optional_expanded")
         val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         window.statusBarColor = ContextCompat.getColor(this, R.color.setup_background)
@@ -134,6 +145,8 @@ class SetupActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         if (::screen.isInitialized) outState.putBoolean("optional_expanded", screen.optionalExpanded)
+        outState.putBoolean("initial_notification_request", initialNotificationRequest)
+        outState.putBoolean("waiting_for_notification_result", waitingForNotificationResult)
         super.onSaveInstanceState(outState)
     }
 
@@ -148,6 +161,9 @@ class SetupActivity : AppCompatActivity() {
             buildUi()
             refreshSettings()
         }
+        if (intent.getBooleanExtra(EXTRA_AUTO_REQUEST_NOTIFICATIONS, false) && !waitingForNotificationResult) {
+            initialNotificationRequest = true
+        }
         handleIntent(intent)
     }
 
@@ -161,7 +177,22 @@ class SetupActivity : AppCompatActivity() {
                 Work.syncNow(applicationContext, forceRegister = false)
             }
         }
-        if (onboarding) continueOnboarding()
+        if (initialNotificationRequest && !waitingForNotificationResult) {
+            // Wait for the first frame: ask from a visible, dashboard-styled Activity.
+            // Do not route to Chrome while the one-time dialog is pending.
+            screen.post {
+                if (!isFinishing && !isDestroyed && initialNotificationRequest && !waitingForNotificationResult) {
+                    if (NotificationOnboarding.shouldPrompt(this)) {
+                        waitingForNotificationResult = true
+                        NotificationOnboarding.markPrompted(this)
+                        permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+                    } else {
+                        initialNotificationRequest = false
+                        if (onboarding) continueOnboarding()
+                    }
+                }
+            }
+        } else if (onboarding) continueOnboarding()
     }
 
     /** Protected credentials and queue scans must not block the first permission-screen frame. */
@@ -195,7 +226,7 @@ class SetupActivity : AppCompatActivity() {
 
     /** پس از تکمیل موارد الزامی، پرتال باز می‌شود؛ هر درخواست تازه با انتخاب صریح کاربر است. */
     private fun continueOnboarding() {
-        if (onboardingFinished || isFinishing) return
+        if (onboardingFinished || isFinishing || initialNotificationRequest || waitingForNotificationResult) return
         if (nextMissing() == null) {
             finishOnboarding()
         }
@@ -266,6 +297,9 @@ class SetupActivity : AppCompatActivity() {
     } ?: false
 
     private fun applicable(step: Step): Boolean = when {
+        // Web push may be active even while the native attendance feature is off.
+        // Allow configuring notifications on the native setup screen in either case.
+        step == Step.NOTIFICATIONS -> true
         !Prefs.featureEnabled(this) -> false
         step == Step.ACCOUNT -> !onboarding
         else -> step.permission?.let { DeviceState.applicable(this, it) } == true
@@ -337,12 +371,14 @@ class SetupActivity : AppCompatActivity() {
         val held = accountSnapshot?.heldEvents ?: 0
         screen.render(SetupScreenState(
             summary = when {
+                initialNotificationRequest -> "اجازهٔ اعلان‌های پرتال"
                 !enabled -> "پرتال آمادهٔ استفاده است"
                 missing != null -> "تکمیل دسترسی‌های لازم"
                 else -> "دسترسی‌های لازم آماده‌اند"
             },
             explanation = when {
-                !enabled -> "امکانات اختصاصی اندروید فعلاً غیرفعال است؛ می‌توانید وارد پرتال شوید."
+                initialNotificationRequest -> "برای دریافت نامه‌ها و اطلاعیه‌ها، اجازهٔ نمایش اعلان را در پنجرهٔ اندروید انتخاب کنید."
+                !enabled -> "ثبت تردد اندروید فعلاً غیرفعال است؛ دریافت اعلان‌های پرتال مستقل از آن است."
                 missing != null -> "موارد دارای برچسب «الزامی» را فعال کنید. دسترسی‌های اختیاری را می‌توانید بعداً تنظیم کنید."
                 accountSnapshot?.connected == true -> "گوشی به حساب شما متصل است. می‌توانید به پرتال برگردید یا دسترسی‌های اختیاری را بررسی کنید."
                 accountSnapshot == null -> "می‌توانید پرتال را باز کنید؛ وضعیت اتصال گوشی در پس‌زمینه بررسی می‌شود."
@@ -424,10 +460,15 @@ class SetupActivity : AppCompatActivity() {
     }
 
     private fun requestNotifications() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !prefs.getBoolean("notif_asked", false)) {
-            prefs.edit().putBoolean("notif_asked", true).apply()
+        if (DeviceState.notifications(this)) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            (NotificationOnboarding.shouldPrompt(this) ||
+                shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) {
+            NotificationOnboarding.markPrompted(this)
             permissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
         } else {
+            // Previously denied permanently, notifications disabled in system settings,
+            // or pre-Android-13 (no POST_NOTIFICATIONS runtime permission).
             val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
             startActivitySafe(intent) { openAppSettings() }
         }

@@ -162,3 +162,7 @@ The setup tests render actual Android views using Robolectric native graphics on
 Source review confirmed that automatic attendance remains silent, queue/ownership behavior and TWA notifications are preserved, and late geofence responses no longer re-enable a cached master-off state. Production workflows and the private signing key were not changed.
 
 All 663 extracted portal files were compared against the supplied portal ZIP and were unchanged. This validation did not access the production signing key, sign a production APK, log into the live portal, or run the app on a physical Android device. The production APK is built and signed in the existing GitHub Actions workflow using the existing repository secrets.
+
+### درخواست اعلان در اولین اجرا
+
+در نسخهٔ اصلاح‌شده، اگر مجوز اعلانِ APK در اندروید ۱۳+ داده نشده باشد، پنجرهٔ رسمی اندروید در اولین اجرا باز می‌شود، حتی وقتی کلید کلی امکانات Native در پرتال خاموش است. جزئیات و سناریوهای تست: [`NOTIFICATION-FIRST-LAUNCH-FA.md`](NOTIFICATION-FIRST-LAUNCH-FA.md).
