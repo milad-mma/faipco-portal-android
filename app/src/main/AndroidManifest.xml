@@ -110,6 +110,19 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/filepaths" />
         </provider>
 
+        <!-- Static native home-screen widget; no account data or background polling. -->
+        <receiver
+            android:name=".QuickAccessWidget"
+            android:exported="false"
+            android:label="@string/widget_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/faipco_quick_access_widget_info" />
+        </receiver>
+
         <!-- رویداد ورود/خروج (Geofencing گوگل یا موتور داخلی اندروید) -->
         <receiver android:name=".GeofenceReceiver" android:exported="false" />
 

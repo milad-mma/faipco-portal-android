@@ -1,8 +1,7 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="app_name">FAIPCO</string>
     <string name="setup_title">فعال‌سازی اپ FAIPCO</string>
-    <!-- App Shortcuts: short labels for compact launchers, full labels when space allows. -->
     <string name="shortcut_dashboard_short">داشبورد من</string>
     <string name="shortcut_dashboard_long">داشبورد من</string>
     <string name="shortcut_requests_short">کارتابل درخواست</string>
@@ -11,4 +10,9 @@
     <string name="shortcut_notices_long">اطلاعیه‌ها</string>
     <string name="shortcut_profile_short">پنل کاربری</string>
     <string name="shortcut_profile_long">پنل کاربری</string>
+    <string name="widget_title">دسترسی سریع</string>
+    <string name="widget_header_title">پرتال فواد الیاف</string>
+    <string name="widget_header_subtitle">دسترسی سریع</string>
+    <string name="widget_header_description">پرتال فواد الیاف</string>
+    <string name="widget_description">میان‌برهای سریع داشبورد، کارتابل درخواست، اطلاعیه‌ها و پنل کاربری</string>
 </resources>

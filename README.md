@@ -180,3 +180,8 @@ All 663 extracted portal files were compared against the supplied portal ZIP and
 ## رفع خطای Robolectric / Maven Central (HTTP 429)
 
 جزئیات و راهنمای اجرای مجدد در فایل [`CI-MAVEN-429-FIX-FA.md`](CI-MAVEN-429-FIX-FA.md) آمده است.
+
+
+### Native home-screen quick access widget (1.0.4)
+
+The Android widget displays the FAIPCO app icon and the same four app-routed portal destinations as the launcher long-press shortcuts. The layout explicitly anchors icons to the physical right, including on English-language phones. The widget works locally without new backend endpoints or permissions. See `WIDGET-QUICK-ACCESS.md` for install and testing instructions.
