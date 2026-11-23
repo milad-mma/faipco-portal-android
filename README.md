@@ -94,6 +94,10 @@ If you have not uploaded the `.github/workflows/create-keystore.yml` file, the w
 
 If GitHub-hosted key creation is temporarily unavailable, `tools/create-signing-key.sh` is retained as an **optional** Linux/WSL/Git Bash fallback. It is not required for the normal setup described above.
 
+## Android home-screen shortcuts
+
+Four static shortcuts are available on supported Android launchers (Android 7.1+): the personal dashboard, request inbox, notices, and user profile. The full routes, test steps and limitations are in [APP-SHORTCUTS.md](APP-SHORTCUTS.md). They use the existing native entry/TWA flow; the portal source remains unchanged.
+
 ## Step 3 — Trust the production domain
 
 For Android TWA, add the SHA-256 **signing certificate** fingerprint to the portal's Android app settings and ensure `https://portal.faipco.ir/.well-known/assetlinks.json` includes:

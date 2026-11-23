@@ -9,8 +9,8 @@ val requireLocationOnEntry: Boolean =
 fun entryRequirement(name: String, fallback: Boolean): Boolean =
     (project.findProperty(name) as String?)?.toBooleanStrict() ?: fallback
 // نسخه انتشار مستقل از شمارنده اجرای GitHub Actions است.
-val releaseCode: Int = (System.getenv("FAIPCO_VERSION_CODE") ?: "10001").toInt()
-val releaseName: String = (System.getenv("FAIPCO_VERSION_NAME") ?: "1.0.1")
+val releaseCode: Int = (System.getenv("FAIPCO_VERSION_CODE") ?: "10003").toInt()
+val releaseName: String = (System.getenv("FAIPCO_VERSION_NAME") ?: "1.0.3")
 
 android {
     namespace = "ir.faipco.portal"

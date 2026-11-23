@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Static launcher shortcuts work from Android 7.1 (API 25). -->
+    <shortcut
+        android:shortcutId="my_dashboard"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_dashboard"
+        android:shortcutShortLabel="@string/shortcut_dashboard_short"
+        android:shortcutLongLabel="@string/shortcut_dashboard_long">
+        <!-- Route through EntryActivity to preserve existing permission and TWA logic. -->
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ir.faipco.portal"
+            android:targetClass="ir.faipco.portal.EntryActivity"
+            android:data="https://portal.faipco.ir/my-dashboard" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="request_inbox"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_requests"
+        android:shortcutShortLabel="@string/shortcut_requests_short"
+        android:shortcutLongLabel="@string/shortcut_requests_long">
+        <!-- Route through EntryActivity to preserve existing permission and TWA logic. -->
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ir.faipco.portal"
+            android:targetClass="ir.faipco.portal.EntryActivity"
+            android:data="https://portal.faipco.ir/requests" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="notices"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_notices"
+        android:shortcutShortLabel="@string/shortcut_notices_short"
+        android:shortcutLongLabel="@string/shortcut_notices_long">
+        <!-- Route through EntryActivity to preserve existing permission and TWA logic. -->
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ir.faipco.portal"
+            android:targetClass="ir.faipco.portal.EntryActivity"
+            android:data="https://portal.faipco.ir/notices" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="user_profile"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_profile"
+        android:shortcutShortLabel="@string/shortcut_profile_short"
+        android:shortcutLongLabel="@string/shortcut_profile_long">
+        <!-- Route through EntryActivity to preserve existing permission and TWA logic. -->
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ir.faipco.portal"
+            android:targetClass="ir.faipco.portal.EntryActivity"
+            android:data="https://portal.faipco.ir/profile" />
+    </shortcut>
+</shortcuts>

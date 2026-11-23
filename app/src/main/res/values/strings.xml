@@ -2,4 +2,13 @@
 <resources>
     <string name="app_name">FAIPCO</string>
     <string name="setup_title">فعال‌سازی اپ FAIPCO</string>
+    <!-- App Shortcuts: short labels for compact launchers, full labels when space allows. -->
+    <string name="shortcut_dashboard_short">داشبورد من</string>
+    <string name="shortcut_dashboard_long">داشبورد من</string>
+    <string name="shortcut_requests_short">کارتابل درخواست</string>
+    <string name="shortcut_requests_long">کارتابل درخواست</string>
+    <string name="shortcut_notices_short">اطلاعیه‌ها</string>
+    <string name="shortcut_notices_long">اطلاعیه‌ها</string>
+    <string name="shortcut_profile_short">پنل کاربری</string>
+    <string name="shortcut_profile_long">پنل کاربری</string>
 </resources>

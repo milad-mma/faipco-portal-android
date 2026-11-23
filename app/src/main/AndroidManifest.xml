@@ -51,6 +51,8 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="${portalHost}" />
             </intent-filter>
+            <!-- Four portal destinations in the home-screen long-press menu. -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- پرتال تمام‌صفحه در TWA؛ بدون intent-filter (فقط از داخل اپ: EntryActivity / SetupActivity). exported برای
