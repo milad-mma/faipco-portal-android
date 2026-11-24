@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">FAIPCO TEST</string>
-    <string name="setup_title">FAIPCO TEST</string>
-    <string name="widget_title">دسترسی سریع فایپکو (تست)</string>
-    <string name="widget_header_title">سامانه مدیریت پرسنل فایپکو</string>
-    <string name="widget_header_subtitle">نسخه آزمایشی</string>
-    <string name="widget_header_description">سامانه مدیریت پرسنل فایپکو (تست)</string>
-</resources>
