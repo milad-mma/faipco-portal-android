@@ -60,7 +60,7 @@ class MainLauncherLifecycleTest {
     }
 
     private fun intent(newTask: Boolean = true): Intent = Intent(ctx, MainLauncherActivity::class.java)
-        .setData(Uri.parse("https://portal.faipco.ir/profile#link=caller"))
+        .setData(Uri.parse("${BuildConfig.PORTAL_URL}/profile#link=caller"))
         .apply { if (newTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
 
     @Test
@@ -103,7 +103,7 @@ class MainLauncherLifecycleTest {
         val controller = Robolectric.buildActivity(MainLauncherActivity::class.java, intent()).create()
         try {
             await { NoBrowserLauncherShadow.urls.isNotEmpty() }
-            assertEquals(listOf("https://portal.faipco.ir/profile?source=android-app"), NoBrowserLauncherShadow.urls.toList())
+            assertEquals(listOf("${BuildConfig.PORTAL_URL}/profile?source=android-app"), NoBrowserLauncherShadow.urls.toList())
             assertFalse(protectedStore.contains("link_id"))
         } finally {
             controller.destroy()
@@ -157,7 +157,7 @@ class MainLauncherLifecycleTest {
             await { controller.get().isFinishing }
             val external = shadowOf(controller.get()).nextStartedActivity
             assertEquals(browserPackage, external.`package`)
-            assertEquals("https://portal.faipco.ir/profile?source=android-app", external.dataString)
+            assertEquals("${BuildConfig.PORTAL_URL}/profile?source=android-app", external.dataString)
             assertTrue(NoBrowserLauncherShadow.urls.isEmpty())
         } finally {
             controller.destroy()

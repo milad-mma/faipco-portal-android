@@ -65,7 +65,7 @@ jobs:
         env:
           FAIPCO_VERSION_CODE: ${{ inputs.version_code }}
           FAIPCO_VERSION_NAME: ${{ inputs.version_name }}
-        run: gradle --no-daemon :app:testDebugUnitTest --stacktrace
+        run: gradle --no-daemon :app:testProductionDebugUnitTest --stacktrace
       - name: Show failed tests in Actions log
         if: ${{ failure() && steps.unit_tests.outcome == 'failure' }}
         shell: bash
@@ -75,7 +75,7 @@ jobs:
           import os
           import xml.etree.ElementTree as ET
 
-          paths = sorted(glob.glob('app/build/test-results/testDebugUnitTest/TEST-*.xml'))
+          paths = sorted(glob.glob('app/build/test-results/testProductionDebugUnitTest/TEST-*.xml'))
           if not paths:
               print('No JUnit XML was produced; inspect the preceding Gradle log.')
           failing = 0
@@ -113,8 +113,8 @@ jobs:
         with:
           name: android-failed-tests-${{ github.run_number }}
           path: |
-            app/build/test-results/testDebugUnitTest/
-            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testProductionDebugUnitTest/
+            app/build/reports/tests/testProductionDebugUnitTest/
           if-no-files-found: warn
           retention-days: 7
       - name: Assemble signed release
@@ -125,14 +125,14 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle --no-daemon :app:assembleRelease
+        run: gradle --no-daemon :app:assembleProductionRelease
       - name: Package APK
         env:
           FAIPCO_VERSION_CODE: ${{ inputs.version_code }}
           FAIPCO_VERSION_NAME: ${{ inputs.version_name }}
         run: |
           set -eu
-          cp app/build/outputs/apk/release/app-release.apk "faipco-portal-${FAIPCO_VERSION_NAME}-code${FAIPCO_VERSION_CODE}.apk"
+          cp app/build/outputs/apk/production/release/app-production-release.apk "faipco-portal-${FAIPCO_VERSION_NAME}-code${FAIPCO_VERSION_CODE}.apk"
           sha256sum "faipco-portal-${FAIPCO_VERSION_NAME}-code${FAIPCO_VERSION_CODE}.apk" > SHA256SUMS.txt
           {
             echo "### Production APK"

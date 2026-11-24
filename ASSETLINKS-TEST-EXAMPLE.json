@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ir.faipco.portal.test",
+      "sha256_cert_fingerprints": [
+        "8E:03:C9:A5:25:B1:6B:BA:EB:37:25:C9:AC:8E:A2:47:B8:E1:34:D5:D7:71:BC:21:2C:4E:46:EC:23:C8:D8:48"
+      ]
+    }
+  }
+]

@@ -3,7 +3,6 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val portalHost: String = (project.findProperty("portalHost") as String?) ?: "portal.faipco.ir"
 val requireLocationOnEntry: Boolean =
     ((project.findProperty("requireLocationOnEntry") as String?) ?: "false").toBooleanStrict()
 fun entryRequirement(name: String, fallback: Boolean): Boolean =
@@ -22,7 +21,6 @@ android {
         targetSdk = 34
         versionCode = releaseCode
         versionName = releaseName
-        buildConfigField("String", "PORTAL_URL", "\"https://$portalHost\"")
         buildConfigField("boolean", "REQUIRE_LOCATION_ON_ENTRY", requireLocationOnEntry.toString())
         buildConfigField("boolean", "REQUIRE_FINE_LOCATION_ON_ENTRY", entryRequirement("requireFineLocationOnEntry", requireLocationOnEntry).toString())
         buildConfigField("boolean", "REQUIRE_BACKGROUND_LOCATION_ON_ENTRY", entryRequirement("requireBackgroundLocationOnEntry", requireLocationOnEntry).toString())
@@ -30,14 +28,40 @@ android {
         buildConfigField("boolean", "REQUIRE_NOTIFICATIONS_ON_ENTRY", entryRequirement("requireNotificationsOnEntry", true).toString())
         buildConfigField("boolean", "REQUIRE_BATTERY_UNRESTRICTED_ON_ENTRY", entryRequirement("requireBatteryUnrestrictedOnEntry", false).toString())
         buildConfigField("boolean", "REQUIRE_AUTOSTART_ON_ENTRY", entryRequirement("requireAutostartOnEntry", false).toString())
-        manifestPlaceholders["portalHost"] = portalHost
-        resValue("string", "launchUrl", "https://$portalHost/")
-        resValue(
-            "string",
-            "asset_statements",
-            "[{\\\"relation\\\": [\\\"delegate_permission/common.handle_all_urls\\\"], " +
-                "\\\"target\\\": {\\\"namespace\\\": \\\"web\\\", \\\"site\\\": \\\"https://$portalHost\\\"}}]",
-        )
+    }
+
+    flavorDimensions += "environment"
+    productFlavors {
+        create("production") {
+            dimension = "environment"
+            val host = "portal.faipco.ir"
+            manifestPlaceholders["portalHost"] = host
+            manifestPlaceholders["setupScheme"] = "faipco"
+            buildConfigField("String", "PORTAL_URL", "\"https://$host\"")
+            resValue("string", "launchUrl", "https://$host/")
+            resValue(
+                "string",
+                "asset_statements",
+                "[{\\\"relation\\\": [\\\"delegate_permission/common.handle_all_urls\\\"], " +
+                    "\\\"target\\\": {\\\"namespace\\\": \\\"web\\\", \\\"site\\\": \\\"https://$host\\\"}}]",
+            )
+        }
+        create("testing") {
+            dimension = "environment"
+            applicationIdSuffix = ".test"
+            val host = "portal-test.faipo.ir"
+            manifestPlaceholders["portalHost"] = host
+            // Keep the test app from hijacking faipco:// links of the production app.
+            manifestPlaceholders["setupScheme"] = "faipco-test"
+            buildConfigField("String", "PORTAL_URL", "\"https://$host\"")
+            resValue("string", "launchUrl", "https://$host/")
+            resValue(
+                "string",
+                "asset_statements",
+                "[{\\\"relation\\\": [\\\"delegate_permission/common.handle_all_urls\\\"], " +
+                    "\\\"target\\\": {\\\"namespace\\\": \\\"web\\\", \\\"site\\\": \\\"https://$host\\\"}}]",
+            )
+        }
     }
 
     signingConfigs {
