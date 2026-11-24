@@ -65,7 +65,7 @@ jobs:
         env:
           FAIPCO_VERSION_CODE: ${{ inputs.version_code }}
           FAIPCO_VERSION_NAME: ${{ inputs.version_name }}
-        run: gradle --no-daemon :app:testTestingDebugUnitTest --stacktrace
+        run: gradle --no-daemon :app:testStagingDebugUnitTest --stacktrace
       - name: Show failed tests in Actions log
         if: ${{ failure() && steps.unit_tests.outcome == 'failure' }}
         shell: bash
@@ -75,7 +75,7 @@ jobs:
           import os
           import xml.etree.ElementTree as ET
 
-          paths = sorted(glob.glob('app/build/test-results/testTestingDebugUnitTest/TEST-*.xml'))
+          paths = sorted(glob.glob('app/build/test-results/testStagingDebugUnitTest/TEST-*.xml'))
           if not paths:
               print('No JUnit XML was produced; inspect the preceding Gradle log.')
           failing = 0
@@ -108,13 +108,13 @@ jobs:
               summary.write(f'{failing} failing tests. Download the test-report artifact for full details.\n')
           PYCODE
       - name: Upload failed unit test reports
-        if: ${{ failure() && steps.unit_tests.outcome == 'failure' }}
+        if: ${{ failure() && steps.unit_tests.outcome == 'failure' && hashFiles('app/build/test-results/testStagingDebugUnitTest/TEST-*.xml') != '' }}
         uses: actions/upload-artifact@v6
         with:
           name: android-failed-tests-${{ github.run_number }}
           path: |
-            app/build/test-results/testTestingDebugUnitTest/
-            app/build/reports/tests/testTestingDebugUnitTest/
+            app/build/test-results/testStagingDebugUnitTest/
+            app/build/reports/tests/testStagingDebugUnitTest/
           if-no-files-found: warn
           retention-days: 7
       - name: Assemble signed release
@@ -125,14 +125,14 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle --no-daemon :app:assembleTestingRelease
+        run: gradle --no-daemon :app:assembleStagingRelease
       - name: Package APK
         env:
           FAIPCO_VERSION_CODE: ${{ inputs.version_code }}
           FAIPCO_VERSION_NAME: ${{ inputs.version_name }}
         run: |
           set -eu
-          cp app/build/outputs/apk/testing/release/app-testing-release.apk "faipco-portal-test-${FAIPCO_VERSION_NAME}-code${FAIPCO_VERSION_CODE}.apk"
+          cp app/build/outputs/apk/staging/release/app-staging-release.apk "faipco-portal-test-${FAIPCO_VERSION_NAME}-code${FAIPCO_VERSION_CODE}.apk"
           sha256sum "faipco-portal-test-${FAIPCO_VERSION_NAME}-code${FAIPCO_VERSION_CODE}.apk" > SHA256SUMS.txt
           {
             echo "### Test APK"

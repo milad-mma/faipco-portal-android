@@ -15,13 +15,13 @@ class AndroidVariantsTest {
     private fun Element.attr(name: String) = getAttributeNS(ns, name)
     private val routes = listOf("/my-dashboard", "/requests", "/notices", "/profile")
 
-    @Test fun testingShortcutsAlwaysTargetTestPackageAndHost() {
+    @Test fun stagingShortcutsAlwaysTargetTestPackageAndHost() {
         val factory = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = true
             setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
             setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
         }
-        val doc = factory.newDocumentBuilder().parse(source("src/testing/res/xml/shortcuts.xml"))
+        val doc = factory.newDocumentBuilder().parse(source("src/staging/res/xml/shortcuts.xml"))
         val nodes = doc.getElementsByTagName("intent")
         assertEquals(4, nodes.length)
         for (i in 0 until nodes.length) {

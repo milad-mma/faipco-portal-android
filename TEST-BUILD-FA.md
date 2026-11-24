@@ -30,7 +30,7 @@ This package uses `faipco-test://pair` and `faipco-test://setup` for test native
 
 ## Important domain spelling
 
-User supplied `portal-test.faipo.ir` (no `c` in faipo). Past project discussions used `portal-test.faipco.ir` (with `c`). We have NOT silently changed the requested value. Verify the correct host before deploying. If it is `portal-test.faipco.ir`, update **both** flavor settings (`app/build.gradle.kts`, `testing` host) and all 4 static shortcut URLs in `app/src/testing/res/xml/shortcuts.xml`, and host the assetlinks entry on the corrected domain.
+User supplied `portal-test.faipo.ir` (no `c` in faipo). Past project discussions used `portal-test.faipco.ir` (with `c`). We have NOT silently changed the requested value. Verify the correct host before deploying. If it is `portal-test.faipco.ir`, update **both** flavor settings (`app/build.gradle.kts`, `staging` host) and all 4 static shortcut URLs in `app/src/staging/res/xml/shortcuts.xml`, and host the assetlinks entry on the corrected domain.
 
 ## Functional separation
 

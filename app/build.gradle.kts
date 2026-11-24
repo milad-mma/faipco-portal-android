@@ -46,7 +46,7 @@ android {
                     "\\\"target\\\": {\\\"namespace\\\": \\\"web\\\", \\\"site\\\": \\\"https://$host\\\"}}]",
             )
         }
-        create("testing") {
+        create("staging") {
             dimension = "environment"
             applicationIdSuffix = ".test"
             val host = "portal-test.faipo.ir"
