@@ -12,7 +12,7 @@
             android:action="android.intent.action.VIEW"
             android:targetPackage="ir.faipco.portal.test"
             android:targetClass="ir.faipco.portal.EntryActivity"
-            android:data="https://portal-test.faipo.ir/my-dashboard" />
+            android:data="https://portal-test.faipco.ir/my-dashboard" />
     </shortcut>
     <shortcut
         android:shortcutId="request_inbox"
@@ -25,7 +25,7 @@
             android:action="android.intent.action.VIEW"
             android:targetPackage="ir.faipco.portal.test"
             android:targetClass="ir.faipco.portal.EntryActivity"
-            android:data="https://portal-test.faipo.ir/requests" />
+            android:data="https://portal-test.faipco.ir/requests" />
     </shortcut>
     <shortcut
         android:shortcutId="notices"
@@ -38,7 +38,7 @@
             android:action="android.intent.action.VIEW"
             android:targetPackage="ir.faipco.portal.test"
             android:targetClass="ir.faipco.portal.EntryActivity"
-            android:data="https://portal-test.faipo.ir/notices" />
+            android:data="https://portal-test.faipco.ir/notices" />
     </shortcut>
     <shortcut
         android:shortcutId="user_profile"
@@ -51,6 +51,6 @@
             android:action="android.intent.action.VIEW"
             android:targetPackage="ir.faipco.portal.test"
             android:targetClass="ir.faipco.portal.EntryActivity"
-            android:data="https://portal-test.faipo.ir/profile" />
+            android:data="https://portal-test.faipco.ir/profile" />
     </shortcut>
 </shortcuts>

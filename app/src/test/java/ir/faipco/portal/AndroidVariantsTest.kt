@@ -28,7 +28,7 @@ class AndroidVariantsTest {
             val intent = nodes.item(i) as Element
             assertEquals("ir.faipco.portal.test", intent.attr("targetPackage"))
             assertEquals("ir.faipco.portal.EntryActivity", intent.attr("targetClass"))
-            assertEquals("https://portal-test.faipo.ir" + routes[i], intent.attr("data"))
+            assertEquals("https://portal-test.faipco.ir" + routes[i], intent.attr("data"))
         }
     }
 
@@ -37,14 +37,14 @@ class AndroidVariantsTest {
         assertTrue(gradle.contains("applicationId = \"ir.faipco.portal\""))
         assertTrue(gradle.contains("applicationIdSuffix = \".test\""))
         assertTrue(gradle.contains("val host = \"portal.faipco.ir\""))
-        assertTrue(gradle.contains("val host = \"portal-test.faipo.ir\""))
+        assertTrue(gradle.contains("val host = \"portal-test.faipco.ir\""))
         val manifest = source("src/main/AndroidManifest.xml").readText()
         assertTrue(manifest.contains("\${applicationId}.fileprovider"))
         assertTrue(manifest.contains("\${setupScheme}"))
     }
 
     @Test fun currentBuildConfigOriginIsUsedInPortalNavigation() {
-        val expectedHost = if (BuildConfig.APPLICATION_ID.endsWith(".test")) "portal-test.faipo.ir" else "portal.faipco.ir"
+        val expectedHost = if (BuildConfig.APPLICATION_ID.endsWith(".test")) "portal-test.faipco.ir" else "portal.faipco.ir"
         assertEquals("https://$expectedHost", BuildConfig.PORTAL_URL)
         for (route in routes) {
             assertEquals("${BuildConfig.PORTAL_URL}$route?source=android-app",

@@ -3,7 +3,7 @@
 ## Project and targets
 
 Production: `ir.faipco.portal`, `https://portal.faipco.ir`.
-Testing: `ir.faipco.portal.test`, `https://portal-test.faipo.ir` (exact host as requested).
+Testing: `ir.faipco.portal.test`, `https://portal-test.faipco.ir`.
 Version baseline: 1.0.6; testing versionName: 1.0.6-test; testing versionCode: 10006.
 
 Android application IDs do not permit a hyphen. Requested `ir.faipco.portal-test` is invalid; the valid and unique Android ID is `ir.faipco.portal.test`.
@@ -22,15 +22,15 @@ The test APK uses the same signing certificate as the already-issued release. Do
 
 ## TWA association on the test host
 
-A new Android application ID is a new Digital Asset Links association. The test server must serve `ASSETLINKS-TEST-EXAMPLE.json` as `https://portal-test.faipo.ir/.well-known/assetlinks.json` with Content-Type: application/json, HTTP 200, no redirect. The test certificate SHA256 was verified against the existing signed production APK.
+A new Android application ID is a new Digital Asset Links association. The test server must serve `ASSETLINKS-TEST-EXAMPLE.json` as `https://portal-test.faipco.ir/.well-known/assetlinks.json` with Content-Type: application/json, HTTP 200, no redirect. The test certificate SHA256 was verified against the existing signed production APK.
 
 If you do not configure the server's assetlinks.json, Chrome may show its address bar / launch a Custom Tab rather than verified full-screen TWA; delegated notifications might not work as intended. This package does **not** change the portal source. Preserve existing entries in any current test-domain assetlinks.json; merge the new entry instead of replacing other associations.
 
 This package uses `faipco-test://pair` and `faipco-test://setup` for test native URLs to avoid hijacking production `faipco://` links. If the test portal still emits `faipco://` it may target the production app; use automatic linking or adjust test-site links separately.
 
-## Important domain spelling
+## Test domain
 
-User supplied `portal-test.faipo.ir` (no `c` in faipo). Past project discussions used `portal-test.faipco.ir` (with `c`). We have NOT silently changed the requested value. Verify the correct host before deploying. If it is `portal-test.faipco.ir`, update **both** flavor settings (`app/build.gradle.kts`, `staging` host) and all 4 static shortcut URLs in `app/src/staging/res/xml/shortcuts.xml`, and host the assetlinks entry on the corrected domain.
+The confirmed staging origin is `https://portal-test.faipco.ir`. All staging entry points, manifest host, TWA asset statements, widget links and native API calls use this origin. Publish the test Digital Asset Links entry on this domain.
 
 ## Functional separation
 

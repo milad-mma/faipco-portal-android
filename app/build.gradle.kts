@@ -49,7 +49,7 @@ android {
         create("staging") {
             dimension = "environment"
             applicationIdSuffix = ".test"
-            val host = "portal-test.faipo.ir"
+            val host = "portal-test.faipco.ir"
             manifestPlaceholders["portalHost"] = host
             // Keep the test app from hijacking faipco:// links of the production app.
             manifestPlaceholders["setupScheme"] = "faipco-test"

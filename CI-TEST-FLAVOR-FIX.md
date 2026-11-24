@@ -5,7 +5,7 @@ The former `testing` flavor has been renamed to `staging`.
 
 The Android test app itself has NOT changed:
 - Application ID: `ir.faipco.portal.test`
-- Portal host: `https://portal-test.faipo.ir`
+- Portal host: `https://portal-test.faipco.ir`
 - Display name: `FAIPCO TEST`
 - Version: `1.0.6-test` / code `10006`
 - Signing: reuse the same existing GitHub Actions signing secrets.
@@ -26,5 +26,4 @@ Build using GitHub > Actions > Build Test APK > Run workflow.
 Expected output: signed test APK plus SHA256SUMS.txt.
 This patch was statically verified; full Gradle build still requires CI Android SDK.
 
-Caution: the user specified `portal-test.faipo.ir` (without the second `c`).
-Verify this hostname really is the correct test origin before deployment.
+Confirmed staging host: `https://portal-test.faipco.ir`.

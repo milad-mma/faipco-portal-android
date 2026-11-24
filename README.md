@@ -196,4 +196,4 @@ The four existing widget destinations now render in two rows of two, with touch 
 
 ## Production + test variants (1.0.6)
 
-A second app `ir.faipco.portal.test` targets `portal-test.faipo.ir`; the existing `ir.faipco.portal` production ID and portal.faipco.ir remain unchanged. Actions has **Build Test APK** and **Build Production APK** workflows; both sign with the existing key. See [TEST-BUILD-FA.md](TEST-BUILD-FA.md).
+A second app `ir.faipco.portal.test` targets `portal-test.faipco.ir`; the existing `ir.faipco.portal` production ID and portal.faipco.ir remain unchanged. Actions has **Build Test APK** and **Build Production APK** workflows; both sign with the existing key. See [TEST-BUILD-FA.md](TEST-BUILD-FA.md).
