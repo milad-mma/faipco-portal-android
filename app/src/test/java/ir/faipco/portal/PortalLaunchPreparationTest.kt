@@ -29,7 +29,8 @@ import java.util.concurrent.atomic.AtomicReference
 class PortalLaunchPreparationTest {
     private lateinit var ctx: Context
     private lateinit var protectedStore: SharedPreferences
-    private val portal = "https://portal.faipco.ir"
+    // Follow the active variant, just like PortalLaunchPreparation.
+    private val portal = BuildConfig.PORTAL_URL
 
     @Before
     fun setUp() {
