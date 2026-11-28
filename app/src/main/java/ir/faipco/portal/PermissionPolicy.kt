@@ -22,7 +22,7 @@ enum class AppPermission(val wireName: String) {
 data class PermissionPolicy private constructor(val declaredRequired: Set<AppPermission>) {
     /** Background access always needs foreground access, including on Android before API 29. */
     val required: Set<AppPermission> = declaredRequired +
-        if (AppPermission.BACKGROUND_LOCATION in declaredRequired) setOf(AppPermission.FINE_LOCATION) else emptySet()
+        if (AppPermission.BACKGROUND_LOCATION in declaredRequired && AppPermission.COARSE_LOCATION !in declaredRequired) setOf(AppPermission.FINE_LOCATION) else emptySet()
 
     fun isRequired(permission: AppPermission): Boolean = permission in required
 

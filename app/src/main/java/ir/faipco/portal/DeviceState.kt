@@ -26,7 +26,7 @@ object DeviceState {
     /** اندروید ۹ و قبل‌تر دسترسی جدای «همیشه» ندارد؛ همان دسترسی موقعیت کافی است. */
     fun backgroundLocation(ctx: Context) =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) granted(ctx, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-        else fineLocation(ctx)
+        else coarseLocation(ctx)
 
     fun notifications(ctx: Context) = NotificationManagerCompat.from(ctx).areNotificationsEnabled()
 

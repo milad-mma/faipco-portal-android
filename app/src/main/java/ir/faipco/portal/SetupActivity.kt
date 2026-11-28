@@ -43,6 +43,7 @@ class SetupActivity : AppCompatActivity() {
     /** Android 13+ first-run consent is independent of the native attendance master switch. */
     private var initialNotificationRequest = false
     private var waitingForNotificationResult = false
+    private var continueBackgroundRequest = false
     private var restoredOptionalExpanded: Boolean? = null
     private enum class Step(val permission: AppPermission?) {
         ACCOUNT(null),
@@ -77,10 +78,18 @@ class SetupActivity : AppCompatActivity() {
     }
 
     private val permissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
             if (waitingForNotificationResult) {
                 waitingForNotificationResult = false
                 initialNotificationRequest = false
+            }
+            val foregroundGranted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+            val backgroundRequested = continueBackgroundRequest || requiredForEntry(Step.BACKGROUND)
+            continueBackgroundRequest = false
+            if (foregroundGranted && applicable(Step.BACKGROUND) && backgroundRequested &&
+                !done(Step.BACKGROUND) && (!requiredForEntry(Step.LOCATION) || done(Step.LOCATION))) {
+                requestBackground()
             }
             refresh()
             if (onboarding) continueOnboarding()
@@ -460,28 +469,23 @@ class SetupActivity : AppCompatActivity() {
     }
 
     private fun requestBackground() {
-        if (!DeviceState.fineLocation(this)) {
-            perform(Step.LOCATION)
+        if (!DeviceState.coarseLocation(this)) {
+            continueBackgroundRequest = true
+            perform(if (PermissionPolicy.current(this).isRequired(AppPermission.FINE_LOCATION)) Step.LOCATION else Step.BASIC_LOCATION)
             return
         }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val permission = Manifest.permission.ACCESS_BACKGROUND_LOCATION
+        val needsSettings = prefs.getBoolean("bg_asked", false) && !shouldShowRequestPermissionRationale(permission)
         AlertDialog.Builder(this)
             .setTitle("موقعیت «همیشه مجاز»")
-            .setMessage(
-                "برای ثبت خودکار ورود و خروج وقتی اپ بسته است، در صفحه‌ی بعد گزینه‌ی «همیشه مجاز» " +
-                    "(Allow all the time) را انتخاب کنید و برگردید."
-            )
-            .setPositiveButton("باشه") { _, _ ->
-                when {
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> openAppSettings()
-                    Build.VERSION.SDK_INT == Build.VERSION_CODES.Q -> {
-                        val asked = prefs.getBoolean("bg_asked", false)
-                        if (asked && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) {
-                            openAppSettings()
-                        } else {
-                            prefs.edit().putBoolean("bg_asked", true).apply()
-                            permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
-                        }
-                    }
+            .setMessage(if (needsSettings)
+                "در تنظیمات برنامه، «مجوزها» ← «موقعیت مکانی» ← «همیشه مجاز» را انتخاب کنید."
+                else "در صفحهٔ بعد، گزینهٔ «همیشه مجاز» (Allow all the time) را انتخاب کنید.")
+            .setPositiveButton("ادامه") { _, _ ->
+                if (needsSettings) openAppSettings() else {
+                    prefs.edit().putBoolean("bg_asked", true).apply()
+                    permissionLauncher.launch(arrayOf(permission))
                 }
             }
             .setNegativeButton("انصراف", null)
