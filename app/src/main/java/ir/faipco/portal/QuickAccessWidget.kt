@@ -18,6 +18,7 @@ class QuickAccessWidget : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
+        WidgetSummary.schedule(context)
         for (widgetId in appWidgetIds) updateWidget(context, appWidgetManager, widgetId)
     }
 
@@ -29,6 +30,21 @@ class QuickAccessWidget : AppWidgetProvider() {
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
         updateWidget(context, appWidgetManager, appWidgetId)
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == "ir.faipco.portal.WIDGET_PRIVACY") {
+            val prefs = context.getSharedPreferences("widget_privacy", Context.MODE_PRIVATE)
+            prefs.edit().putBoolean("titles", !prefs.getBoolean("titles", false)).apply()
+            redraw(context)
+        }
+    }
+
+    fun redraw(context: Context) {
+        val manager = AppWidgetManager.getInstance(context)
+        val ids = manager.getAppWidgetIds(android.content.ComponentName(context, QuickAccessWidget::class.java))
+        for (id in ids) updateWidget(context, manager, id)
     }
 
     private fun updateWidget(context: Context, manager: AppWidgetManager, id: Int) {
@@ -59,6 +75,8 @@ class QuickAccessWidget : AppWidgetProvider() {
 
     private fun createViews(context: Context, layoutId: Int): RemoteViews =
         RemoteViews(context.packageName, layoutId).apply {
+            WidgetSummary.bind(context, this)
+
             for (link in WidgetDestinations.links) {
                 setOnClickPendingIntent(link.rowId, pendingIntent(context, link))
             }

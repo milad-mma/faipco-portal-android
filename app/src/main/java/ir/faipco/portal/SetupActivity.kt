@@ -46,6 +46,8 @@ class SetupActivity : AppCompatActivity() {
     private var restoredOptionalExpanded: Boolean? = null
     private enum class Step(val permission: AppPermission?) {
         ACCOUNT(null),
+        BASIC_LOCATION(AppPermission.COARSE_LOCATION),
+        KEEP_PERMISSIONS(AppPermission.KEEP_PERMISSIONS),
         LOCATION(AppPermission.FINE_LOCATION),
         BACKGROUND(AppPermission.BACKGROUND_LOCATION),
         GPS_ON(AppPermission.LOCATION_ENABLED),
@@ -169,6 +171,12 @@ class SetupActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        UnusedPermissions.refresh(this) {
+            if (!isFinishing && !isDestroyed) {
+                refresh()
+                if (onboarding) continueOnboarding()
+            }
+        }
         refreshAccountSnapshot()
         refresh()
         // هر بار برگشت به این صفحه (مثلاً از تنظیمات گوشی): ثبت محدوده‌ها و گزارش وضعیت
@@ -318,6 +326,8 @@ class SetupActivity : AppCompatActivity() {
         val granted = done(step)
         val detail = when (step) {
             Step.ACCOUNT -> Triple("اتصال به حساب", "گوشی پس از ورود به پرتال، خودکار به حساب شما متصل می‌شود.", R.drawable.ic_setup_account)
+            Step.BASIC_LOCATION -> Triple("دسترسی به موقعیت", "برای این دسترسی، موقعیت تقریبی کافی است.", R.drawable.ic_setup_location)
+            Step.KEEP_PERMISSIONS -> Triple("حفظ مجوزها هنگام استفاده‌نکردن", "گزینهٔ حذف مجوزهای برنامهٔ استفاده‌نشده را در تنظیمات گوشی خاموش کنید.", R.drawable.ic_setup_account)
             Step.LOCATION -> Triple("موقعیت دقیق", "برای تشخیص حضور در محدودهٔ محل کار.", R.drawable.ic_setup_location)
             Step.BACKGROUND -> Triple("موقعیت در پس‌زمینه", "برای تشخیص ورود و خروج، حتی وقتی اپ بسته است.", R.drawable.ic_setup_background)
             Step.GPS_ON -> Triple("موقعیت‌یاب گوشی", "برای شناسایی محدودهٔ محل کار، موقعیت‌یاب را روشن کنید.", R.drawable.ic_setup_gps)
@@ -329,6 +339,9 @@ class SetupActivity : AppCompatActivity() {
             " این دسترسی پیش‌نیاز موقعیت پس‌زمینه است."
         } else ""
         val status = when {
+            step == Step.KEEP_PERMISSIONS && UnusedPermissions.state == UnusedPermissions.UNSUPPORTED -> "در این گوشی کاربرد ندارد"
+            step == Step.KEEP_PERMISSIONS && UnusedPermissions.state == UnusedPermissions.UNAVAILABLE -> "وضعیت از اندروید قابل دریافت نیست"
+            step == Step.KEEP_PERMISSIONS && UnusedPermissions.state == UnusedPermissions.UNKNOWN -> "وضعیت گوشی هنوز مشخص نیست"
             step == Step.ACCOUNT && pairing -> "در حال اتصال…"
             step == Step.ACCOUNT && pairError != null -> pairError!!
             step == Step.ACCOUNT && granted -> "گوشی متصل است"
@@ -359,7 +372,7 @@ class SetupActivity : AppCompatActivity() {
                 Step.AUTOSTART -> "بررسی اجرای خودکار"
                 else -> "فعال‌کردن"
             },
-            actionable = !granted && !(step == Step.ACCOUNT && pairing),
+            actionable = applicable(step) && !granted && !(step == Step.ACCOUNT && pairing),
             requirementLabel = if (step == Step.ACCOUNT) "خودکار" else if (required) "الزامی" else "اختیاری",
         )
     }
@@ -367,7 +380,7 @@ class SetupActivity : AppCompatActivity() {
     private fun refresh() {
         val enabled = Prefs.featureEnabled(this)
         val missing = nextMissing()
-        val models = Step.values().filter { it != Step.ACCOUNT && applicable(it) }.map(::rowModel)
+        val models = Step.values().filter { it != Step.ACCOUNT && (applicable(it) || (enabled && it == Step.KEEP_PERMISSIONS)) }.map(::rowModel)
         val held = accountSnapshot?.heldEvents ?: 0
         screen.render(SetupScreenState(
             summary = when {
@@ -387,6 +400,8 @@ class SetupActivity : AppCompatActivity() {
             rows = models,
             account = if (applicable(Step.ACCOUNT)) rowModel(Step.ACCOUNT) else null,
             primaryLabel = when (missing) {
+                Step.BASIC_LOCATION -> "فعال‌کردن موقعیت"
+                Step.KEEP_PERMISSIONS -> "تنظیم حفظ مجوزها"
                 Step.LOCATION -> "فعال‌کردن موقعیت دقیق"
                 Step.BACKGROUND -> "فعال‌کردن موقعیت پس‌زمینه"
                 Step.GPS_ON -> "روشن‌کردن موقعیت‌یاب"
@@ -410,6 +425,20 @@ class SetupActivity : AppCompatActivity() {
     private fun perform(step: Step) {
         when (step) {
             Step.ACCOUNT -> openPortal("/mobile-app")
+            Step.BASIC_LOCATION -> {
+                if (prefs.getBoolean("coarse_asked", false) &&
+                    !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)) openAppSettings()
+                else {
+                    prefs.edit().putBoolean("coarse_asked", true).apply()
+                    permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION))
+                }
+            }
+            Step.KEEP_PERMISSIONS -> {
+                val settings = runCatching {
+                    androidx.core.content.IntentCompat.createManageUnusedAppRestrictionsIntent(this, packageName)
+                }.getOrNull()
+                if (settings == null) openAppSettings() else startActivitySafe(settings) { openAppSettings() }
+            }
             Step.LOCATION -> requestLocation()
             Step.BACKGROUND -> requestBackground()
             Step.GPS_ON -> startActivitySafe(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))

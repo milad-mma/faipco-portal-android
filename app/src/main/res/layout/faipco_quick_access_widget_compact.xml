@@ -225,4 +225,9 @@
     </RelativeLayout>
         </LinearLayout>
     </LinearLayout>
+    <TextView android:id="@+id/widget_summary" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:gravity="right" android:textDirection="rtl"
+        android:ellipsize="end" android:maxLines="2"
+        android:textColor="@color/widget_title_color" android:textSize="11sp"
+        android:contentDescription="خلاصهٔ تردد و اطلاعیه‌ها، لمس برای تغییر نمایش عنوان‌ها" />
 </LinearLayout>

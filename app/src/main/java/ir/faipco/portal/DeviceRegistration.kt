@@ -39,18 +39,25 @@ internal object DeviceRegistration {
         if (!Prefs.completeLink(ctx, attemptId, previousSession, token, deviceId)) {
             return@withLock LinkResult.FINISHED
         }
+        if (previousSession?.deviceId != deviceId) WidgetSummary.clear(ctx)
+        WidgetSummary.schedule(ctx)
         Work.syncNow(ctx, forceRegister = true)
         LinkResult.CONNECTED
     }
 
     suspend fun manual(ctx: Context, code: String) = mutex.withLock {
         val (token, deviceId) = credentials(Api.register(code, DeviceState.registerInfo(ctx)))
+        WidgetSummary.clear(ctx)
         Prefs.setRegistration(ctx, token, deviceId)
+        WidgetSummary.schedule(ctx)
         Work.syncNow(ctx, forceRegister = true)
     }
 
     suspend fun revoked(ctx: Context, rejectedToken: String) = mutex.withLock {
-        if (Prefs.clearSessionIfToken(ctx, rejectedToken)) GeofenceController.clear(ctx)
+        if (Prefs.clearSessionIfToken(ctx, rejectedToken)) {
+            WidgetSummary.clear(ctx)
+            GeofenceController.clear(ctx)
+        }
     }
 
     private fun credentials(response: JSONObject): Pair<String, Long> {

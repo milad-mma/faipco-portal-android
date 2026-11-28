@@ -13,7 +13,7 @@ import java.util.Locale
 object PortalLaunchUrl {
     private val noncePattern = Regex("^[A-Za-z0-9_-]{16,100}$")
 
-    fun build(incomingUrl: String?, portalUrl: String, nonce: String?): String {
+    fun build(incomingUrl: String?, portalUrl: String, nonce: String?, installation: String? = null): String {
         require(nonce == null || noncePattern.matches(nonce)) { "Invalid native linking nonce" }
         val portal = parse(portalUrl)
         require(portal != null && isHttpsAuthority(portal)) { "Invalid configured HTTPS portal origin" }
@@ -39,6 +39,7 @@ object PortalLaunchUrl {
         // With native integration off there is no generated nonce to act as the first
         // field. Keep a remaining literal '?link' from becoming a real 'link' field
         // when URLSearchParams strips its one leading '?'. Caller values never link.
+        fragment = replaceFormKey(fragment, "installation", installation?.takeIf { nonce != null && noncePattern.matches(it) })
         if (nonce == null && fragment.startsWith("?")) fragment = "&$fragment"
         return "$origin$path?$query" + if (fragment.isEmpty()) "" else "#$fragment"
     }

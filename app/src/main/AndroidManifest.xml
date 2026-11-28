@@ -18,6 +18,9 @@
     <!-- باز کردن Chrome برای TWA در اندروید ۱۱ به بعد -->
     <queries>
         <intent>
+            <action android:name="android.intent.action.AUTO_REVOKE_PERMISSIONS" />
+        </intent>
+        <intent>
             <action android:name="android.support.customtabs.action.CustomTabsService" />
         </intent>
     </queries>
@@ -89,6 +92,7 @@
         </activity>
 
         <!-- اجازه‌ی اعلان پرتال (Chrome) با نام اپ -->
+        <activity android:name=".NotificationOpenActivity" android:exported="false" android:noHistory="true" />
         <activity android:name="com.google.androidbrowserhelper.trusted.NotificationPermissionRequestActivity" />
 
         <service

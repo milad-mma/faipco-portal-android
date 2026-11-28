@@ -12,5 +12,6 @@ class FaipcoApp : Application() {
         super.onCreate()
         Diag.installCrashHandler(this) // کرش اپ ← «گزارش خطاها»ی پرتال (فقط با قابلیت اپ روشن)
         AppStartup.start(this)
+        NativeInbox.start(this)
     }
 }

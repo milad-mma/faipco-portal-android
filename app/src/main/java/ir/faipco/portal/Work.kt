@@ -154,6 +154,7 @@ object Work {
         if (settings == null) return // Failed fetches never loosen or tighten saved requirements.
         val wasEnabled = Prefs.applyFeatureSettings(ctx, settings)
         if (!settings.enabled) {
+            WidgetSummary.clear(ctx)
             GeofenceController.clear(ctx)
         } else if (!wasEnabled && Prefs.deviceToken(ctx) != null) {
             syncNow(ctx, forceRegister = true)
@@ -411,6 +412,7 @@ class WatchWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
         val session = Work.activeSession(ctx) ?: return@withContext Result.success()
+        runCatching { NativeInbox.receive(ctx, session, wait = false) }
         val token = session.token
         if (inputData.getBoolean("alive", true)) Online.record(ctx, "alive")
         // ورود/خروجِ مانده در صف (مثلاً بعد از ساعت‌ها بی‌اینترنتی): حداکثر هر ۱۵ دقیقه یک تلاش تازه، بدون انتظار تلاش قبلی

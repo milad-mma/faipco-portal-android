@@ -124,7 +124,7 @@ class PortalLaunchPreparationTest {
                 assertNotSame(callerThread, writerThread.get())
                 val durableNonce = protectedStore.getString("link_nonce", null)!!
                 nonces += durableNonce
-                assertEquals("$portal/?source=android-app#link=$durableNonce", url)
+                assertEquals("$portal/?source=android-app#link=$durableNonce&installation=${Prefs.deviceUid(ctx)}", url)
                 assertEquals("existing-token", protectedStore.getString("device_token", null))
             }, { id ->
                 assertEquals(protectedStore.getString("link_id", null), id)
@@ -148,7 +148,7 @@ class PortalLaunchPreparationTest {
                 // ABH launchTwa() may return now, before Chrome connects or its splash
                 // is ready. Only the completion below is an actual browser handoff.
                 acknowledgeFirst.set {
-                    assertTrue(url.endsWith("#link=${protectedStore.getString("link_nonce", null)}"))
+                    assertTrue(url.endsWith("#link=${protectedStore.getString("link_nonce", null)}&installation=${Prefs.deviceUid(ctx)}"))
                     urls += url
                     acknowledged()
                     releaseFirst.complete(Unit)
@@ -163,7 +163,7 @@ class PortalLaunchPreparationTest {
             second = launch(Dispatchers.Default) {
                 secondStarted.countDown()
                 PortalLaunchPreparation.launch(ctx, "$portal/second", { true }, browser { url ->
-                    assertTrue(url.endsWith("#link=${protectedStore.getString("link_nonce", null)}"))
+                    assertTrue(url.endsWith("#link=${protectedStore.getString("link_nonce", null)}&installation=${Prefs.deviceUid(ctx)}"))
                     urls += url
                 }, {}, { throw AssertionError(it) }, { secondPrepared.countDown() })
             }

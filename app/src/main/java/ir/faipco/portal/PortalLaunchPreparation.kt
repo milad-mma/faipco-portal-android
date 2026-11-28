@@ -46,7 +46,8 @@ internal object PortalLaunchPreparation {
             }
             currentCoroutineContext().ensureActive()
             if (!canLaunch()) return@withLock
-            val url = pending?.let { PortalLaunchUrl.build(incomingUrl, BuildConfig.PORTAL_URL, it.nonce) }
+            val installation = withContext(Dispatchers.IO) { if (pending != null) Prefs.deviceUid(ctx) else null }
+            val url = pending?.let { PortalLaunchUrl.build(incomingUrl, BuildConfig.PORTAL_URL, it.nonce, installation) }
                 ?: unlinkedUrl
             launchBrowser(url) {
                 // The actual browser completion must mark this synchronously, before

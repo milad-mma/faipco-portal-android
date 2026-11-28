@@ -19,6 +19,8 @@ object DeviceState {
     private fun granted(ctx: Context, perm: String) =
         ContextCompat.checkSelfPermission(ctx, perm) == PackageManager.PERMISSION_GRANTED
 
+    fun coarseLocation(ctx: Context) = granted(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) || fineLocation(ctx)
+
     fun fineLocation(ctx: Context) = granted(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
 
     /** اندروید ۹ و قبل‌تر دسترسی جدای «همیشه» ندارد؛ همان دسترسی موقعیت کافی است. */
@@ -53,6 +55,7 @@ object DeviceState {
     }
 
     fun applicable(ctx: Context, permission: AppPermission): Boolean = when (permission) {
+        AppPermission.KEEP_PERMISSIONS -> UnusedPermissions.state != UnusedPermissions.UNSUPPORTED && UnusedPermissions.state != UnusedPermissions.UNAVAILABLE
         AppPermission.BACKGROUND_LOCATION -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
         AppPermission.AUTOSTART -> needsAutostart()
         else -> true
@@ -60,6 +63,8 @@ object DeviceState {
 
     /** AUTOSTART is a self-confirmation, not a verified operating-system permission. */
     fun permissionGranted(ctx: Context, permission: AppPermission): Boolean = when (permission) {
+        AppPermission.COARSE_LOCATION -> coarseLocation(ctx)
+        AppPermission.KEEP_PERMISSIONS -> UnusedPermissions.state == UnusedPermissions.PRESERVED
         AppPermission.FINE_LOCATION -> fineLocation(ctx)
         AppPermission.BACKGROUND_LOCATION -> backgroundLocation(ctx)
         AppPermission.LOCATION_ENABLED -> locationEnabled(ctx)
@@ -81,6 +86,8 @@ object DeviceState {
         val count = Prefs.registeredCount(ctx)
         val registered = Prefs.registeredVersion(ctx) != null && backgroundLocation(ctx)
         return JSONObject()
+            .put("coarse_location", coarseLocation(ctx))
+            .put("keep_permissions", UnusedPermissions.grant())
             .put("fine_location", fineLocation(ctx))
             .put("background_location", backgroundLocation(ctx))
             .put("notifications", notifications(ctx))

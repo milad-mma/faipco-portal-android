@@ -5,6 +5,8 @@ import org.json.JSONObject
 
 /** Stable names match the existing permission-status payload; autostart is local confirmation only. */
 enum class AppPermission(val wireName: String) {
+    COARSE_LOCATION("coarse_location"),
+    KEEP_PERMISSIONS("keep_permissions"),
     FINE_LOCATION("fine_location"),
     BACKGROUND_LOCATION("background_location"),
     LOCATION_ENABLED("location_enabled"),

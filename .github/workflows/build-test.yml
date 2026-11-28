@@ -6,12 +6,12 @@ on:
       version_code:
         description: "Android versionCode (must increase for each published release)"
         required: true
-        default: "10006"
+        default: "10007"
         type: string
       version_name:
         description: "Android versionName"
         required: true
-        default: "1.0.6-test"
+        default: "1.0.7-test"
         type: string
 
 permissions:

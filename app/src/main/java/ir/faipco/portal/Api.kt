@@ -20,9 +20,10 @@ object Api {
         method: String, path: String, token: String?, body: JSONObject?, allowEmptyResponse: Boolean = true,
     ): JSONObject {
         val conn = (URL(base + path).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
             requestMethod = method
             connectTimeout = 15000
-            readTimeout = 20000
+            readTimeout = if (path.endsWith("?wait=true")) 60000 else 20000
             setRequestProperty("Accept", "application/json")
             setRequestProperty("User-Agent", "FaipcoAndroid/${BuildConfig.VERSION_NAME}")
             if (token != null) setRequestProperty("X-Device-Token", token)
@@ -58,7 +59,7 @@ object Api {
      * null means unknown/network or malformed response, so saved state must be preserved.
      */
     fun featureSettings(): FeatureSettings? = try {
-        val response = request("GET", "/app/latest", null, null, allowEmptyResponse = false)
+        val response = request("GET", "/app/latest?policy=true", null, null, allowEmptyResponse = false)
         FeatureSettings(enabled = true, permissionPolicy = PermissionPolicy.fromLatestResponse(response))
     } catch (e: ApiException) {
         if (e.code == 404) FeatureSettings(enabled = false) else null
@@ -74,6 +75,14 @@ object Api {
     fun register(code: String, info: JSONObject): JSONObject = request("POST", "/devices/register", null, info.put("code", code))
 
     fun status(token: String, status: JSONObject): JSONObject = request("POST", "/device/status", token, status)
+
+    fun widget(token: String) = request("GET", "/widget/summary", token, null)
+
+    fun inbox(token: String, wait: Boolean) =
+        request("GET", "/device/notifications?wait=$wait", token, null).getJSONArray("items")
+
+    fun confirm(token: String, id: Long, action: String) =
+        request("POST", "/device/notifications/$id/$action", token, JSONObject())
 
     fun geofences(token: String): JSONObject = request("GET", "/device/geofences", token, null)
 
