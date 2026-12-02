@@ -88,11 +88,11 @@ object Online {
     }
 
     private fun recordCurrent(ctx: Context, kind: String, network: Network?) {
-        if (!enabled(ctx)) return
+        if (!enabled(ctx) || !DeviceState.locationEnabled(ctx)) return
         // «داخل محدوده» که ۱۶ ساعت با رویداد تازه‌ای تأیید نشده (مثلاً GPS خاموش ماند و خروج ثبت نشد) کهنه است
         val since = Prefs.insideSinceElapsed(ctx)
         if (since < 0 || Clock.elapsed() - since > INSIDE_MAX_AGE_MS) return
-        val site = Prefs.insideSites(ctx).minOrNull() ?: return
+        val site = Prefs.insideSites(ctx).singleOrNull() ?: return
         val type = currentNetwork(ctx, network) ?: return
         val now = Clock.elapsed()
         if (kind == "online") {

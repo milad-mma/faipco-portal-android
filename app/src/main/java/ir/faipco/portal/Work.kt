@@ -213,6 +213,8 @@ class UploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
                 }
             }
             // ثبت خودکار تردد بی‌اعلان است؛ فقط تأییدهای سرور برای پیش‌برد صف استفاده می‌شوند.
+            val sent = (0 until queue.length()).map { queue.getJSONObject(it).getString("id") }.toSet()
+            if (done.isEmpty() || !sent.containsAll(done)) return@withContext Result.retry()
             Prefs.removeEvents(applicationContext, done)
             if (done.isNotEmpty() && Prefs.queue(applicationContext, session).length() > 0) Work.uploadNow(applicationContext)
             Result.success()
@@ -243,7 +245,8 @@ class UploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             val event = queue.getJSONObject(i)
             val id = event.optString("id")
             try {
-                Api.events(ctx, token, JSONArray().put(event))
+                val ack = Api.events(ctx, token, JSONArray().put(event)).optJSONArray("results")
+                if (ack?.optJSONObject(0)?.optString("id") != id) return Result.retry()
                 Prefs.removeEvents(ctx, setOf(id))
             } catch (e: ApiException) {
                 // فقط وقتی خودِ سرور پرتال رویداد را نامعتبر دانست (400/422) کنار گذاشته می‌شود؛ هر پاسخ دیگر (پروکسی، فایروال،

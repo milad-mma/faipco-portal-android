@@ -61,12 +61,12 @@ class GeofenceReceiver : BroadcastReceiver() {
             Geofence.GEOFENCE_TRANSITION_EXIT -> "exit"
             else -> return
         }
-        val location = event.triggeringLocation
+        val location = event.triggeringLocation?.takeIf { Clock.elapsed() - it.elapsedRealtimeNanos / 1_000_000 in 0L..120_000L }
         // «خروج» وقتی موقعیت‌یاب خاموش است خروج واقعی نیست (خاموش کردن GPS)؛ ثبت نمی‌شود
         if (transition == "exit" && !DeviceState.locationEnabled(ctx)) return
         for (fence in event.triggeringGeofences.orEmpty()) {
             val siteId = identity.siteId(fence.requestId) ?: continue
-            Online.setInside(ctx, identity, siteId, transition != "exit")
+            Online.setInside(ctx, identity, siteId, transition != "exit" && clearSite(ctx, siteId, location))
             when (transition) {
                 // ENTER همان لحظه‌ی رسیدن به محدوده است؛ ثبت ورود با DWELL انجام می‌شود (تا رد شدن از کنار سایت ورود
                 // نشود) ولی DWELL در پس‌زمینه گاهی ده‌ها دقیقه دیر می‌آید (گوگل تا موقعیت تازه‌ای نگیرد «مکث» را
@@ -93,6 +93,30 @@ class GeofenceReceiver : BroadcastReceiver() {
         }
     }
 
+    private fun clearSite(ctx: Context, siteId: Int, location: Location?): Boolean {
+        val sites = Prefs.geofenceConfig(ctx)?.optJSONArray("sites") ?: return false
+        val regions = (0 until sites.length()).map { sites.getJSONObject(it) }
+        val site = regions.find { it.getInt("id") == siteId } ?: return false
+        fun distance(lat: Double, lon: Double, region: JSONObject): Double {
+            val meters = FloatArray(1)
+            Location.distanceBetween(lat, lon, region.getDouble("latitude"), region.getDouble("longitude"), meters)
+            return meters[0].toDouble()
+        }
+        val radius = site.getDouble("radius")
+        val others = regions.filter { it.getInt("id") != siteId }
+        if (location == null || !location.hasAccuracy() || location.accuracy > 150f) {
+            return others.none {
+                distance(site.getDouble("latitude"), site.getDouble("longitude"), it) <= radius + it.getDouble("radius")
+            }
+        }
+        val here = distance(location.latitude, location.longitude, site)
+        if (here > radius + location.accuracy) return false
+        return others.none {
+            val there = distance(location.latitude, location.longitude, it)
+            there <= it.getDouble("radius") && (here > radius || here + location.accuracy >= there)
+        }
+    }
+
     /** کرنومتر رویداد: زمان موقعیتِ همراه رویداد اگر تازه باشد، وگرنه همین لحظه. */
     private fun eventElapsed(location: Location?): Long {
         val nowElapsed = Clock.elapsed()
@@ -111,8 +135,8 @@ class GeofenceReceiver : BroadcastReceiver() {
         val location = runCatching {
             (ctx.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
                 .getLastKnownLocation(LocationManager.PASSIVE_PROVIDER)
-        }.getOrNull()
-        Online.setInside(ctx, identity, siteId, entering)
+        }.getOrNull()?.takeIf { Clock.elapsed() - it.elapsedRealtimeNanos / 1_000_000 in 0L..120_000L }
+        Online.setInside(ctx, identity, siteId, entering && clearSite(ctx, siteId, location))
         enqueue(ctx, if (entering) "enter" else "exit", siteId, location, "platform")
     }
 

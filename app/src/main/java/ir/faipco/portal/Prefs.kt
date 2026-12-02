@@ -403,7 +403,7 @@ object Prefs {
                     }
                 } else arr
                 val editor = plain(ctx).edit().putString(key, stored.toString())
-                if (sync) editor.commit() else editor.apply()
+                if (sync) editor.commitOrThrow() else editor.apply()
             }
         }
 
@@ -436,7 +436,7 @@ object Prefs {
         plain(ctx).edit().putString(key, kept.toString()).apply()
     }
 
-    fun enqueueEvent(ctx: Context, event: JSONObject) = enqueue(ctx, EVENT_QUEUE, event)
+    fun enqueueEvent(ctx: Context, event: JSONObject) = enqueue(ctx, EVENT_QUEUE, event, sync = true)
     fun queue(ctx: Context): JSONArray = readQueue(ctx, EVENT_QUEUE)
     fun queue(ctx: Context, owner: DeviceSession): JSONArray = readOwnedQueue(ctx, EVENT_QUEUE, owner)
     fun removeEvents(ctx: Context, ids: Set<String>) = remove(ctx, EVENT_QUEUE, ids)
