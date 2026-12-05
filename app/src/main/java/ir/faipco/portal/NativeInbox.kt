@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -52,6 +53,10 @@ internal object NativeInbox {
         if (!DeviceState.notifications(ctx)) return
         val items = Api.inbox(session.token, wait)
         val manager = ctx.getSystemService(NotificationManager::class.java)
+        val logo by lazy {
+            BitmapFactory.decodeResource(ctx.resources, R.drawable.faipco_brand,
+                BitmapFactory.Options().apply { inSampleSize = 4 })
+        }
         for (index in 0 until items.length()) {
             if (Work.activeSession(ctx) != session || !DeviceState.notifications(ctx)) return
             val item = items.getJSONObject(index)
@@ -67,9 +72,12 @@ internal object NativeInbox {
                 putExtra("path", item.optString("url"))
             }
             val intent = PendingIntent.getActivity(ctx, 0, tap, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val body = item.optString("body")
             val notification = NotificationCompat.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification).setContentTitle(item.optString("title"))
-                .setContentText(item.optString("body")).setAutoCancel(true).setOnlyAlertOnce(true)
+                .setLargeIcon(logo)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setContentText(body).setAutoCancel(true).setOnlyAlertOnce(true)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setContentIntent(intent).build()
             manager.notify("portal:$id", 1, notification)
             try {
