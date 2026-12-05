@@ -6,7 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.graphics.BitmapFactory
+import androidx.core.graphics.drawable.toBitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -53,10 +53,7 @@ internal object NativeInbox {
         if (!DeviceState.notifications(ctx)) return
         val items = Api.inbox(session.token, wait)
         val manager = ctx.getSystemService(NotificationManager::class.java)
-        val logo by lazy {
-            BitmapFactory.decodeResource(ctx.resources, R.drawable.faipco_brand,
-                BitmapFactory.Options().apply { inSampleSize = 4 })
-        }
+        val logo by lazy { ctx.applicationInfo.loadIcon(ctx.packageManager).toBitmap(128, 128) }
         for (index in 0 until items.length()) {
             if (Work.activeSession(ctx) != session || !DeviceState.notifications(ctx)) return
             val item = items.getJSONObject(index)
