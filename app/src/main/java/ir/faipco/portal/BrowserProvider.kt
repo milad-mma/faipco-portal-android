@@ -20,9 +20,6 @@ import com.google.androidbrowserhelper.trusted.SharedPreferencesTokenStore
 internal object BrowserProvider {
     private const val STORE = "faipco_browser_provider"
     private const val PACKAGE = "package"
-    private const val HAS_HISTORY = "has_history"
-    private const val CHROME_STABLE = "com.android.chrome"
-
     /**
      * An explicit TwaLauncher package unconditionally selects TWA mode in ABH 2.5.0.
      * Return a package only after checking its capability; null keeps ABH's normal
@@ -39,15 +36,11 @@ internal object BrowserProvider {
             val candidates = supportedProviders(pm)
             if (remembered != null && remembered in candidates) return remembered
 
-            var hasHistory = remembered != null || preferences.getBoolean(HAS_HISTORY, false)
             val previousToken = try {
                 SharedPreferencesTokenStore(app).load()
             } catch (_: RuntimeException) {
-                // An unreadable old token is not evidence of a fresh install.
-                hasHistory = true
                 null
             }
-            if (previousToken != null) hasHistory = true
 
             // ABH already stored a certificate-bound browser identity on previous TWA
             // launches. Reuse it when upgrading from a version without our preference.
@@ -60,17 +53,12 @@ internal object BrowserProvider {
                     }
                 }
             }
-            val selected = previousProvider
-                ?: CHROME_STABLE.takeIf { !hasHistory && it in candidates }
-                // The set already follows ABH's default-first browser order. A broken
-                // preferred service must not hide a usable TWA browser later in it.
-                ?: candidates.firstOrNull()
-
-            remember(preferences, selected, hasHistory || selected != null)
+            val selected = previousProvider ?: candidates.firstOrNull()
+            remember(preferences, selected)
             selected
         } catch (_: RuntimeException) {
             // Browser removal or a PackageManager failure must not prevent portal entry.
-            remember(preferences, null, true)
+            remember(preferences, null)
             null
         }
     }
@@ -89,9 +77,9 @@ internal object BrowserProvider {
         }
     }
 
-    private fun remember(preferences: SharedPreferences, selected: String?, hasHistory: Boolean) {
+    private fun remember(preferences: SharedPreferences, selected: String?) {
         try {
-            val editor = preferences.edit().putBoolean(HAS_HISTORY, hasHistory)
+            val editor = preferences.edit()
             if (selected == null) editor.remove(PACKAGE) else editor.putString(PACKAGE, selected)
             editor.apply()
         } catch (_: RuntimeException) {
@@ -126,7 +114,12 @@ internal object BrowserProvider {
             ) == true || ChromeLegacyUtils.supportsTrustedWebActivities(pm, service.packageName)
             service.packageName.takeIf { supportsTwa }
         }.toSet()
-        return browsers.filterTo(linkedSetOf()) { it in supported }
+        val defaultBrowser = pm.resolveActivity(browserIntent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        val eligible = browsers.filter { it in supported }
+        return linkedSetOf<String>().apply {
+            if (defaultBrowser != null && defaultBrowser in eligible) add(defaultBrowser)
+            addAll(eligible)
+        }
     }
 
     private fun usableComponent(pm: PackageManager, info: ComponentInfo): Boolean {

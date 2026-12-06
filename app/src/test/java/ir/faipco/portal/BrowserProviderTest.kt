@@ -46,11 +46,11 @@ class BrowserProviderTest {
     }
 
     @Test
-    fun freshInstallPrefersSupportedChromeEvenWhenAnotherBrowserIsPreferred() {
+    fun freshInstallUsesPreferredCapableBrowser() {
         installBrowser(otherBrowser, priority = 100)
         installBrowser(chrome, priority = 0)
 
-        assertEquals(chrome, BrowserProvider.select(app))
+        assertEquals(otherBrowser, BrowserProvider.select(app))
     }
 
     @Test
@@ -87,8 +87,6 @@ class BrowserProviderTest {
         installBrowser(otherBrowser, priority = 100)
         assertFalse(oldToken.matches(previousBrowser, pm))
 
-        // This is an existing installation: use ABH's preference instead of the
-        // fresh-install Chrome preference when the old identity no longer matches.
         assertEquals(otherBrowser, BrowserProvider.select(app))
     }
 
@@ -191,6 +189,15 @@ class BrowserProviderTest {
 
         assertNull(BrowserProvider.select(app))
         assertFalse(BrowserProvider.warmUp(app, null))
+    }
+
+    @Test
+    fun samsungProfileIsRetainedWhenChromeIsInstalled() {
+        val samsung = "com.sec.android.app.sbrowser"
+        installBrowser(samsung)
+        assertEquals(samsung, BrowserProvider.select(app))
+        installBrowser(chrome, priority = 100)
+        assertEquals(samsung, BrowserProvider.select(app))
     }
 
     @Suppress("DEPRECATION")

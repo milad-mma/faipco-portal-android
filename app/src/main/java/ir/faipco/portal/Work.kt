@@ -277,6 +277,8 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         // (هر ثبت دوباره یک «ورود» تازه با INITIAL_TRIGGER می‌سازد و خروج در فاصله‌ی برداشته بودن محدوده‌ها گم می‌شود)
         val force = inputData.getBoolean("force", false) && runAttemptCount == 0
         try {
+            // Publish grants even if restoring a cached geofence fails or takes time.
+            Work.reportStatusIfChanged(ctx, token, force = true)
             // Cached configuration belongs to this server device ID. Serialize OS application
             // with registration so a suspended old sync cannot restore another owner's fences.
             if (!DeviceRegistration.withCurrentSession(ctx, session) {
@@ -284,9 +286,6 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                 if (cached != null) GeofenceController.apply(ctx, cached, force, session)
                 else GeofenceController.clear(ctx, session)
             }) return@withContext Result.success()
-            // وضعیت اول (مستقل از گرفتن محدوده‌ها؛ مثلاً بعد از روشن کردن دوباره‌ی GPS از صفحه‌ی دسترسی‌ها، قفل پرتال باید
-            // بدون معطلی باز شود)، و بعد از ثبت محدوده‌ها دوباره اگر عوض شده
-            Work.reportStatusIfChanged(ctx, token, force = true)
             if (!Prefs.featureEnabled(ctx)) return@withContext Result.success()
             val config = Api.geofences(token)
             // An older successful response must not undo a newer master-off snapshot.
