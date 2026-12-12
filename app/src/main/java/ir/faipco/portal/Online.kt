@@ -15,6 +15,10 @@ import java.util.UUID
  * Never extrapolate a session across a restart, deep sleep or missing callback. */
 object Online {
     private val handler by lazy { Handler(HandlerThread("WorkNetwork").apply { start() }.looper) }
+    @Volatile private var nextCheck = 0L
+    fun presenceConfirmed(present: Boolean) {
+        nextCheck = Clock.elapsed() + if (present) 0L else 45_000L
+    }
     private var monitor: Monitor? = null
     private fun owner(ctx: Context) = Prefs.session(ctx)?.takeIf {
         it.deviceId != null && Prefs.featureEnabled(ctx) &&
@@ -53,7 +57,7 @@ object Online {
         ConnectivityManager.NetworkCallback(), Runnable {
         private var active: Network? = null
         private var started = 0L
-        private var lastUpload = Clock.elapsed()
+        private var lastUpload = -15_000L
         override fun onAvailable(network: Network) = refresh()
         override fun onLost(network: Network) = refresh(network)
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) =
@@ -66,7 +70,7 @@ object Online {
         }
         override fun run() {
             sample(null, true)
-            if (monitor === this) handler.postDelayed(this, 60_000)
+            if (monitor === this) handler.postDelayed(this, 15_000)
         }
         private fun sample(lost: Network?, tick: Boolean) {
             if (monitor !== this) return
@@ -82,17 +86,21 @@ object Online {
                 if (!tick && previous == net && previous != lost) return
                 val duration = now - started
                 // A changed network discovered only by polling has no known transition time.
-                if (previous != null && duration in 1000L..90_000L && (previous == net || previous == lost)) {
+                if (previous != null && duration in 1000L..45_000L && (previous == net || previous == lost || !tick)) {
                     Prefs.withMonitoringState(ctx) {
                         if (owner(ctx) == session) {
                             Prefs.enqueueOnline(ctx, Clock.stampEvent(ctx, JSONObject()
-                                .put("id", UUID.randomUUID().toString()).put("length_ms", duration), now))
+                                .put("id", UUID.randomUUID().toString()).put("length_ms", duration).put("ended", net == null), now))
                         }
                     }
                 }
                 active = net
                 started = now
-                if ((previous != null && net == null) || now - lastUpload >= 180_000L) {
+                if (previous == null && net != null) {
+                    nextCheck = 0L
+                    lastUpload = -15_000L
+                    handler.postDelayed({ sample(null, true) }, 2000L)
+                } else if (previous != null && (net == null || (now >= nextCheck && now - lastUpload >= 13_000L))) {
                     lastUpload = now
                     if (Prefs.onlineQueue(ctx, session).length() > 0) Work.uploadOnlineNow(ctx)
                 }

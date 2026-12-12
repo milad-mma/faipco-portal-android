@@ -67,7 +67,7 @@ object Work {
             .setConstraints(network)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
-        WorkManager.getInstance(ctx).enqueueUniqueWork("online-upload", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+        WorkManager.getInstance(ctx).enqueueUniqueWork("online-upload", ExistingWorkPolicy.KEEP, request)
     }
 
     /** وضعیت کلید قابلیت اپ اندروید در پرتال را (وقتی اینترنت هست) می‌پرسد و ذخیره می‌کند. */
@@ -399,6 +399,9 @@ class OnlineUploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
             epoch = offset
             val server = offset + anchor
             val boot = Clock.bootCount(ctx)
+            Online.presenceConfirmed((0 until windows.length()).any {
+                windows.getJSONArray(it).getLong(1) >= server - 5000L
+            })
             val intervals = JSONArray()
             val done = mutableSetOf<String>()
             for (i in 0 until queue.length()) {
@@ -411,22 +414,24 @@ class OnlineUploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
                     done.add(id)
                     continue
                 }
-                // Allow the time clock to publish recent exits before clipping.
-                if (age < 90_000L && response.optBoolean("enabled")) continue
+                // Retry very recent samples locally when time-clock data has not arrived yet.
+                val previousSize = intervals.length()
                 val end = server - age
                 for (j in 0 until windows.length()) {
                     val window = windows.getJSONArray(j)
                     val startMs = maxOf(end - length, window.getLong(0))
                     val endMs = minOf(end, window.getLong(1))
                     if (endMs - startMs >= 1000L) intervals.put(JSONObject()
-                        .put("start_ms", startMs).put("end_ms", endMs))
+                        .put("start_ms", startMs).put("end_ms", endMs)
+                        .put("ended", event.optBoolean("ended") || endMs < end - 2000L))
                 }
-                done.add(id)
+                if (intervals.length() != previousSize || age >= 90_000L || !response.optBoolean("enabled"))
+                    done.add(id)
             }
             if (Prefs.session(ctx) != session) return@withContext Result.success()
             if (intervals.length() > 0) Api.connectivity(ctx, token, intervals)
             Prefs.removeOnline(ctx, done)
-            if (all.length() > queue.length() && done.isNotEmpty()) Work.uploadOnlineNow(ctx)
+            if (all.length() > queue.length() && done.isNotEmpty()) return@withContext Result.retry()
             Result.success()
         } catch (e: ApiException) {
             when (e.code) {
