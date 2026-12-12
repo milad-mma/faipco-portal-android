@@ -95,6 +95,8 @@ object Api {
         request("POST", "/device/errors", token, JSONObject().put("errors", errors))
 
     /** «آنلاین در محیط کار»: گزارش‌های online / alive. */
+    fun workWindows(token: String): JSONObject = request("GET", "/device/work-windows", token, null, false)
+
     fun connectivity(ctx: android.content.Context, token: String, events: JSONArray): JSONObject =
-        request("POST", "/device/connectivity", token, Clock.stampBatch(ctx, JSONObject().put("events", events)))
+        request("POST", "/device/connectivity", token, Clock.stampBatch(ctx, JSONObject().put("intervals", events)))
 }

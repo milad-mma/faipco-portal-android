@@ -453,7 +453,7 @@ object Prefs {
         held
     }
 
-    fun enqueueOnline(ctx: Context, event: JSONObject) = enqueue(ctx, ONLINE_QUEUE, event)
+    fun enqueueOnline(ctx: Context, event: JSONObject) = enqueue(ctx, ONLINE_QUEUE, event, cap = 1500)
     fun onlineQueue(ctx: Context): JSONArray = readQueue(ctx, ONLINE_QUEUE)
     fun onlineQueue(ctx: Context, owner: DeviceSession): JSONArray = readOwnedQueue(ctx, ONLINE_QUEUE, owner)
     fun removeOnline(ctx: Context, ids: Set<String>) = remove(ctx, ONLINE_QUEUE, ids)

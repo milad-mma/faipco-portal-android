@@ -18,6 +18,7 @@ internal object AppStartup {
         maintenance = scope.launch {
             safely(app, "AppStartup") {
                 Notifier.retireAttendanceChannel(app)
+                Online.update(app)
                 // The public feature check remains scheduled even while native integration
                 // is off; turning it back on must not require clearing application data.
                 Work.schedulePeriodic(app)

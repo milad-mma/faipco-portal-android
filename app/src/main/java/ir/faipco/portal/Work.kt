@@ -21,6 +21,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -293,6 +294,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             if (!Prefs.featureEnabled(ctx)) return@withContext Result.success()
             if (!DeviceRegistration.withCurrentSession(ctx, session) {
                 if (Prefs.setGeofenceConfig(ctx, config, session)) {
+                    Online.update(ctx)
                     GeofenceController.apply(ctx, config, force = false, owner = session)
                 }
             }) return@withContext Result.success()
@@ -375,6 +377,10 @@ class LinkWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
 
 /** ارسال گزارش‌های «آنلاین در محیط کار»؛ سرور ارسال دوباره را نادیده می‌گیرد، پس همه‌ی ارسال‌شده‌ها از صف پاک می‌شوند. */
 class OnlineUploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    companion object {
+        // Reuse the monotonic epoch so adjacent batches do not acquire artificial gaps.
+        private var epoch: Long? = null
+    }
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
         val session = Work.activeSession(ctx) ?: return@withContext Result.success()
@@ -384,9 +390,43 @@ class OnlineUploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
         if (queue.length() == 0) return@withContext Result.success()
         val ids = (0 until queue.length()).map { queue.getJSONObject(it).optString("id") }.toSet()
         try {
-            Api.connectivity(ctx, token, queue)
-            Prefs.removeOnline(ctx, ids)
-            if (Prefs.onlineQueue(ctx, session).length() > 0) Work.uploadOnlineNow(ctx)
+            val before = Clock.elapsed()
+            val response = Api.workWindows(token)
+            val anchor = before + (Clock.elapsed() - before) / 2
+            val windows = response.getJSONArray("windows")
+            val estimate = response.getLong("server_ms") - anchor
+            val offset = epoch?.takeIf { kotlin.math.abs(it - estimate) < 2000L } ?: estimate
+            epoch = offset
+            val server = offset + anchor
+            val boot = Clock.bootCount(ctx)
+            val intervals = JSONArray()
+            val done = mutableSetOf<String>()
+            for (i in 0 until queue.length()) {
+                val event = queue.getJSONObject(i)
+                val id = event.getString("id")
+                val age = anchor - event.optLong("elapsed_ms", -1L)
+                val length = event.optLong("length_ms", 0L)
+                if (length !in 1000L..90_000L || age !in 0L..86_400_000L ||
+                    (boot != null && event.optInt("boot_count", -1) != boot)) {
+                    done.add(id)
+                    continue
+                }
+                // Allow the time clock to publish recent exits before clipping.
+                if (age < 90_000L && response.optBoolean("enabled")) continue
+                val end = server - age
+                for (j in 0 until windows.length()) {
+                    val window = windows.getJSONArray(j)
+                    val startMs = maxOf(end - length, window.getLong(0))
+                    val endMs = minOf(end, window.getLong(1))
+                    if (endMs - startMs >= 1000L) intervals.put(JSONObject()
+                        .put("start_ms", startMs).put("end_ms", endMs))
+                }
+                done.add(id)
+            }
+            if (Prefs.session(ctx) != session) return@withContext Result.success()
+            if (intervals.length() > 0) Api.connectivity(ctx, token, intervals)
+            Prefs.removeOnline(ctx, done)
+            if (all.length() > queue.length() && done.isNotEmpty()) Work.uploadOnlineNow(ctx)
             Result.success()
         } catch (e: ApiException) {
             when (e.code) {
@@ -416,7 +456,8 @@ class WatchWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         val session = Work.activeSession(ctx) ?: return@withContext Result.success()
         runCatching { NativeInbox.receive(ctx, session, wait = false) }
         val token = session.token
-        if (inputData.getBoolean("alive", true)) Online.record(ctx, "alive")
+        Online.update(ctx)
+        if (Prefs.onlineQueue(ctx, session).length() > 0) Work.uploadOnlineNow(ctx)
         // ورود/خروجِ مانده در صف (مثلاً بعد از ساعت‌ها بی‌اینترنتی): حداکثر هر ۱۵ دقیقه یک تلاش تازه، بدون انتظار تلاش قبلی
         if (Prefs.queue(ctx, session).length() > 0) Work.uploadNow(ctx, fresh = true)
         if (Prefs.diagQueue(ctx, session).length() > 0) Work.uploadDiagNow(ctx)
