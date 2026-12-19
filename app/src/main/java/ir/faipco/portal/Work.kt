@@ -152,6 +152,7 @@ object Work {
     private suspend fun applyFeatureSettingsLocked(ctx: Context, settings: FeatureSettings?) {
         if (settings == null) return // Failed fetches never loosen or tighten saved requirements.
         val wasEnabled = Prefs.applyFeatureSettings(ctx, settings)
+        InboxNetworkReceiver.update(ctx)
         if (!settings.enabled) {
             WidgetSummary.clear(ctx)
             GeofenceController.clear(ctx)
@@ -181,6 +182,7 @@ object Work {
         val text = status.toString()
         if (!force && text == Prefs.lastStatusSent(ctx)) return
         val reply = Api.status(token, status)
+        InboxNetworkReceiver.update(ctx)
         if (status.optBoolean("notifications") && Prefs.deviceToken(ctx) == token) NativeInbox.linked()
         reply.optJSONArray("previous_event_owners")?.let {
             if (Prefs.reclaimEvents(ctx, token, it)) uploadNow(ctx)
@@ -194,6 +196,7 @@ object Work {
      */
     suspend fun handleRevoked(ctx: Context, rejectedToken: String) {
         DeviceRegistration.revoked(ctx, rejectedToken)
+        InboxNetworkReceiver.update(ctx)
     }
 }
 
@@ -460,6 +463,7 @@ class WatchWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val ctx = applicationContext
         val session = Work.activeSession(ctx) ?: return@withContext Result.success()
+        NotificationClicks.retry(ctx)
         runCatching { NativeInbox.receive(ctx, session, wait = false) }
         val token = session.token
         Online.update(ctx)

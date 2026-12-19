@@ -28,11 +28,14 @@ internal object NativeInbox {
 
     fun start(context: Context) {
         val ctx = context.applicationContext
+        NotificationClicks.retry(ctx)
+        scope.launch { InboxNetworkReceiver.update(ctx) }
         scope.launch {
             for (event in activation) {
                 try {
                     val current = Work.activeSession(ctx) ?: continue
-                    receive(ctx, current, true)
+                    NotificationClicks.retry(ctx)
+                    receive(ctx, current, false)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: IOException) {
@@ -127,7 +130,8 @@ class NotificationOpenActivity : Activity() {
         val id = intent.getLongExtra("id", -1)
         val path = intent.getStringExtra("path").orEmpty()
         val current = Work.activeSession(this)?.deviceId == device && id > 0
-        if (current) NativeInbox.confirmLater(this, device, id, "opened")
+        if (current) runCatching { NotificationClicks.clicked(this, device, id) }
+            .onFailure { Diag.report(this, "NotificationClick", it) }
         val target = if (current && path.startsWith("/") && !path.startsWith("//")) path else "/"
         startActivity(Intent(this, EntryActivity::class.java).setData(Uri.parse(BuildConfig.PORTAL_URL + target)))
         finish()

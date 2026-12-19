@@ -34,6 +34,25 @@ class PrefsTest {
         setProtectedStore(protectedStore)
     }
 
+    @Test fun offlineClickIsRetriedOnceForItsOwnRegistration() {
+        Prefs.setRegistration(ctx, "first", 310L)
+        assertTrue(NotificationClicks.save(ctx, 310L, 12500L))
+        assertTrue(NotificationClicks.save(ctx, 310L, 12500L))
+        assertFalse(NotificationClicks.send(ctx, 310L, 12500L) { _, _ -> throw IOException() })
+        assertEquals(listOf(12500L), NotificationClicks.pending(ctx, 310L))
+        Prefs.setRegistration(ctx, "second", 311L)
+        NotificationClicks.send(ctx, 310L, 12500L) { _, _ -> error("wrong account") }
+        assertTrue(NotificationClicks.pending(ctx, 311L).isEmpty())
+        assertEquals(listOf(12500L), NotificationClicks.pending(ctx, 310L))
+        Prefs.setRegistration(ctx, "first", 310L)
+        assertFalse(NotificationClicks.send(ctx, 310L, 12500L) { _, _ -> false })
+        assertTrue(NotificationClicks.send(ctx, 310L, 12500L) { token, id ->
+            token == "first" && id == 12500L
+        })
+        assertTrue(NotificationClicks.pending(ctx, 310L).isEmpty())
+        NotificationClicks.send(ctx, 310L, 12500L) { _, _ -> error("duplicate") }
+    }
+
     @After
     fun tearDown() {
         setProtectedStore(null)

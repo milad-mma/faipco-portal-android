@@ -131,6 +131,7 @@
         <receiver android:name=".GeofenceReceiver" android:exported="false" />
 
         <!-- «آنلاین در محیط کار»: وصل شدن گوشی به اینترنت وقتی داخل محدوده‌ی سایت است (PendingIntent شبکه، Online.kt) -->
+        <receiver android:name=".InboxNetworkReceiver" android:exported="false" />
         <receiver android:name=".ConnectivityReceiver" android:exported="false" />
 
         <!-- بعد از روشن شدن گوشی یا آپدیت اپ، محدوده‌ها دوباره ثبت می‌شوند (سیستم آن‌ها را پاک می‌کند) -->
