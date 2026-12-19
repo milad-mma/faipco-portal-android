@@ -276,4 +276,21 @@ class PrefsTest {
         assertNull(Prefs.session(ctx))
         assertEquals(pending, Prefs.pendingLink(ctx))
     }
+
+    @Test
+    fun recoverOnlyServerVerifiedPreviousEvents() {
+        Prefs.enqueueEvent(ctx, event("legacy"))
+        Prefs.setRegistration(ctx, "first", 11L)
+        Prefs.enqueueEvent(ctx, event("same"))
+        Prefs.setRegistration(ctx, "other", 22L)
+        Prefs.enqueueEvent(ctx, event("other"))
+        Prefs.setRegistration(ctx, "new", 33L)
+        val owners = JSONArray().put(11L)
+        assertFalse(Prefs.reclaimEvents(ctx, "first", owners))
+        assertTrue(Prefs.reclaimEvents(ctx, "new", owners))
+        assertFalse(Prefs.reclaimEvents(ctx, "new", owners))
+        assertEquals(listOf("same"), ids(Prefs.queue(ctx, Prefs.session(ctx)!!)))
+        Prefs.removeEvents(ctx, setOf("same", "other", "legacy"))
+        assertEquals(listOf("legacy", "other"), ids(Prefs.queue(ctx)))
+    }
 }

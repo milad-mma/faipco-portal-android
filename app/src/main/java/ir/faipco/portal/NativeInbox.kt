@@ -18,17 +18,41 @@ import java.util.concurrent.TimeUnit
 
 /** Direct HTTPS long poll while the process is available. WatchWorker recovers missed wakeups. */
 internal object NativeInbox {
-    private const val CHANNEL = "portal_messages"
+    internal const val CHANNEL = "portal_messages"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    // A previous long poll can still belong to the old token for up to 45 seconds.
+    // Fetch independently on successful status registration, before the web fallback.
+    private val activation = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    fun linked() { activation.trySend(Unit) }
+
     fun start(context: Context) {
+        val ctx = context.applicationContext
+        scope.launch {
+            for (event in activation) {
+                try {
+                    val current = Work.activeSession(ctx) ?: continue
+                    receive(ctx, current, true)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: IOException) {
+                    // Long poll and WatchWorker keep retrying.
+                } catch (e: Exception) {
+                    Diag.report(ctx, "NativeInbox", e)
+                }
+            }
+        }
+        poll(ctx)
+    }
+
+    private fun poll(context: Context) {
         val ctx = context.applicationContext
         scope.launch {
             var pause = 2000L
             while (isActive) {
                 try {
                     val session = Work.activeSession(ctx)
-                    if (session == null || !DeviceState.notifications(ctx)) {
+                    if (session == null || !DeviceState.canShowMessages(ctx)) {
                         delay(15000)
                         continue
                     }
@@ -50,20 +74,21 @@ internal object NativeInbox {
     }
 
     fun receive(ctx: Context, session: DeviceSession, wait: Boolean) {
-        if (!DeviceState.notifications(ctx)) return
+        if (!DeviceState.canShowMessages(ctx)) return
         val items = Api.inbox(session.token, wait)
-        val manager = ctx.getSystemService(NotificationManager::class.java)
+        val manager = ctx.getSystemService(NotificationManager::class.java) ?: return
         val logo by lazy { ctx.applicationInfo.loadIcon(ctx.packageManager).toBitmap(128, 128) }
         for (index in 0 until items.length()) {
-            if (Work.activeSession(ctx) != session || !DeviceState.notifications(ctx)) return
+            if (Work.activeSession(ctx) != session || !DeviceState.canShowMessages(ctx)) return
             val item = items.getJSONObject(index)
             val id = item.getLong("id")
             if (Build.VERSION.SDK_INT >= 26) {
                 manager.createNotificationChannel(NotificationChannel(CHANNEL, "پیام‌های پرتال", NotificationManager.IMPORTANCE_HIGH))
-                if (manager.getNotificationChannel(CHANNEL).importance == NotificationManager.IMPORTANCE_NONE) return
+                val channel = manager.getNotificationChannel(CHANNEL) ?: return
+                if (channel.importance == NotificationManager.IMPORTANCE_NONE) return
             }
             val tap = Intent(ctx, NotificationOpenActivity::class.java).apply {
-                data = Uri.parse("faipco-inbox://item/$id")
+                data = Uri.parse("faipco-inbox://item/${session.deviceId}/$id")
                 putExtra("id", id)
                 putExtra("device", session.deviceId ?: return)
                 putExtra("path", item.optString("url"))
@@ -76,6 +101,7 @@ internal object NativeInbox {
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 .setContentText(body).setAutoCancel(true).setOnlyAlertOnce(true)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setContentIntent(intent).build()
+            if (Work.activeSession(ctx) != session || !DeviceState.canShowMessages(ctx)) return
             manager.notify("portal:$id", 1, notification)
             try {
                 Api.confirm(session.token, id, "received")
@@ -88,7 +114,7 @@ internal object NativeInbox {
     fun confirmLater(ctx: Context, device: Long, id: Long, action: String) {
         val request = OneTimeWorkRequestBuilder<NotificationReceiptWorker>().setInputData(
             workDataOf("id" to id, "device" to device, "action" to action))
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            // A LAN-only phone can still acknowledge directly to the portal.
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS).build()
         WorkManager.getInstance(ctx).enqueueUniqueWork("receipt-$device-$id-$action", ExistingWorkPolicy.KEEP, request)
     }

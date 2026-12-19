@@ -426,12 +426,34 @@ object Prefs {
         }
     }
 
-    private fun remove(ctx: Context, key: String, ids: Set<String>) = synchronized(queueLock) {
+    // Called only with the authenticated status response for this token. Never infer ownership
+    // from a personnel code, the current login or an untagged legacy event.
+    internal fun reclaimEvents(ctx: Context, token: String, previous: JSONArray): Boolean = synchronized(authLock) {
+        val session = sessionLocked(ctx) ?: return@synchronized false
+        val current = session.deviceId ?: return@synchronized false
+        if (session.token != token || previous.length() == 0) return@synchronized false
+        val ids = (0 until previous.length()).map { previous.optLong(it, -1L) }.filter { it > 0 && it != current }.toSet()
+        synchronized(queueLock) {
+            val events = readQueue(ctx, EVENT_QUEUE)
+            var changed = false
+            for (i in 0 until events.length()) {
+                val event = events.getJSONObject(i)
+                if (event.optLong(QUEUE_OWNER, -1L) in ids) {
+                    event.put(QUEUE_OWNER, current)
+                    changed = true
+                }
+            }
+            if (changed) plain(ctx).edit().putString(EVENT_QUEUE, events.toString()).commitOrThrow()
+            changed
+        }
+    }
+
+    private fun remove(ctx: Context, key: String, ids: Set<String>, owner: Long? = null) = synchronized(queueLock) {
         val arr = readQueue(ctx, key)
         val kept = JSONArray()
         for (i in 0 until arr.length()) {
             val e = arr.getJSONObject(i)
-            if (e.optString("id") !in ids) kept.put(e)
+            if (e.optString("id") !in ids || (owner != null && e.optLong(QUEUE_OWNER, -1L) != owner)) kept.put(e)
         }
         plain(ctx).edit().putString(key, kept.toString()).apply()
     }
@@ -439,7 +461,9 @@ object Prefs {
     fun enqueueEvent(ctx: Context, event: JSONObject) = enqueue(ctx, EVENT_QUEUE, event, sync = true)
     fun queue(ctx: Context): JSONArray = readQueue(ctx, EVENT_QUEUE)
     fun queue(ctx: Context, owner: DeviceSession): JSONArray = readOwnedQueue(ctx, EVENT_QUEUE, owner)
-    fun removeEvents(ctx: Context, ids: Set<String>) = remove(ctx, EVENT_QUEUE, ids)
+    fun removeEvents(ctx: Context, ids: Set<String>, session: DeviceSession? = Prefs.session(ctx)) {
+        session?.deviceId?.let { remove(ctx, EVENT_QUEUE, ids, it) }
+    }
 
     /** Number retained locally for another or unknown owner, suitable for a non-sensitive status message. */
     fun heldEventCount(ctx: Context, currentSession: DeviceSession? = session(ctx)): Int = synchronized(queueLock) {

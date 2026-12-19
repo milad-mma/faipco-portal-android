@@ -1,6 +1,6 @@
 # FAIPCO Portal Android — Production
 
-Private source repository: `milad-mma/faipco-portal-android`. Update the existing repository with this source package. The original repository was initialized as a clean import without the legacy Git history. The app connects to `https://portal.faipco.ir`.
+Source repository: [milad-mma/faipco-portal-android](https://github.com/milad-mma/faipco-portal-android). Update the existing repository with this source package. The original repository was initialized as a clean import without the legacy Git history. The app connects to `https://portal.faipco.ir`.
 
 This revision improves automatic device linking using the **existing** portal API; it contains Android changes only. The production signing key already generated for this repository must be reused. Persian setup notes, behavior and acceptance checks are in [AUTOLINK-FA.md](AUTOLINK-FA.md).
 
@@ -45,18 +45,13 @@ This build defaults to `requireLocationOnEntry=false` in `gradle.properties`. Fi
 - To allow old and new apps to coexist, a different `applicationId` is required, plus changes to Android intent handlers, portal pairing and Digital Asset Links. This package does **not** make that change.
 - Never commit the private key, password, base64 key, or secrets to Git.
 
-## Step 1 — Create the private GitHub repository
+## Step 1 — Update the existing repository
 
-These bootstrap steps are retained for a new environment. If this repository and its production key already exist, keep them and proceed to building an updated APK in Step 4.
-
-Create an **empty, Private** repository called `faipco-portal-android` under `milad-mma`. Do not add a GitHub README or .gitignore. Extract this archive and upload its contents as repository root, including hidden `.github/`. Or run:
+Use the existing checkout or clone it with the command below. Apply the source changes at the repository root, including the hidden `.github` folder. Keep the existing signing key and proceed to Step 4 for an update.
 
 ```bash
-git init -b main
-git add .
-git commit -m "Initialize FAIPCO production Android app"
-git remote add origin git@github.com:milad-mma/faipco-portal-android.git
-git push -u origin main
+git clone https://github.com/milad-mma/faipco-portal-android.git
+cd faipco-portal-android
 ```
 
 ## Step 2 — Generate the NEW production signing key in GitHub Actions

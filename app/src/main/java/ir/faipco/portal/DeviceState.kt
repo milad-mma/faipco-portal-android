@@ -30,6 +30,14 @@ object DeviceState {
 
     fun notifications(ctx: Context) = NotificationManagerCompat.from(ctx).areNotificationsEnabled()
 
+    fun canShowMessages(ctx: Context): Boolean {
+        if (!notifications(ctx)) return false
+        if (Build.VERSION.SDK_INT < 26) return true
+        val manager = ctx.getSystemService(android.app.NotificationManager::class.java) ?: return false
+        val channel = manager.getNotificationChannel(NativeInbox.CHANNEL)
+        return channel?.importance != android.app.NotificationManager.IMPORTANCE_NONE
+    }
+
     fun batteryUnrestricted(ctx: Context): Boolean {
         val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
         return pm.isIgnoringBatteryOptimizations(ctx.packageName)
@@ -90,7 +98,7 @@ object DeviceState {
             .put("keep_permissions", UnusedPermissions.grant())
             .put("fine_location", fineLocation(ctx))
             .put("background_location", backgroundLocation(ctx))
-            .put("notifications", notifications(ctx))
+            .put("notifications", canShowMessages(ctx))
             .put("battery_unrestricted", batteryUnrestricted(ctx))
             .put("location_enabled", locationEnabled(ctx))
             .put("has_gms", hasGms(ctx))

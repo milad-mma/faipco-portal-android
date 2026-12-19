@@ -6,7 +6,7 @@ on:
       version_code:
         description: "Android versionCode (must increase for each published release)"
         required: true
-        default: "10010"
+        default: "10012"
         type: string
       version_name:
         description: "Android versionName"

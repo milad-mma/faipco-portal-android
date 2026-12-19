@@ -45,7 +45,6 @@ object Work {
     fun uploadNow(ctx: Context, fresh: Boolean = false) {
         if (!Prefs.featureEnabled(ctx)) return
         val request = OneTimeWorkRequestBuilder<UploadWorker>()
-            .setConstraints(network)
             .setBackoffCriteria(BackoffPolicy.LINEAR, 30, TimeUnit.SECONDS)
             .build()
         val policy = if (fresh) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.APPEND_OR_REPLACE
@@ -72,7 +71,7 @@ object Work {
 
     /** وضعیت کلید قابلیت اپ اندروید در پرتال را (وقتی اینترنت هست) می‌پرسد و ذخیره می‌کند. */
     fun checkFeatureNow(ctx: Context) {
-        val request = OneTimeWorkRequestBuilder<FeatureWorker>().setConstraints(network).build()
+        val request = OneTimeWorkRequestBuilder<FeatureWorker>().build()
         WorkManager.getInstance(ctx).enqueueUniqueWork("feature-check", ExistingWorkPolicy.KEEP, request)
     }
 
@@ -104,7 +103,6 @@ object Work {
         val request = OneTimeWorkRequestBuilder<LinkWorker>()
             .setInputData(workDataOf(AutoLinkPolicy.WORK_INPUT_ID to attemptId))
             .setInitialDelay(1, TimeUnit.SECONDS)
-            .setConstraints(network)
             .setBackoffCriteria(BackoffPolicy.LINEAR, 10, TimeUnit.SECONDS)
             .build()
         WorkManager.getInstance(ctx).enqueueUniqueWork("link", policy, request)
@@ -112,22 +110,22 @@ object Work {
 
     /**
      * روزی یک‌بار: گزارش وضعیت به سرور و گرفتن تغییرات محدوده‌ها (مصرف ناچیز).
-     * هر ۱۵ دقیقه (کمترین فاصله‌ی مجاز، فقط وقتی گوشی آنلاین است): WatchWorker — وضعیت دسترسی‌ها اگر عوض شده باشد
+     * هر ۱۵ دقیقه (کمترین فاصله‌ی مجاز، با تلاش مستقیم برای اتصال به پرتال): WatchWorker — وضعیت دسترسی‌ها اگر عوض شده باشد
      * (کاربر دسترسی موقعیت/اعلان را گرفته یا GPS را خاموش کرده ← پرتالِ داخل اپ قفل می‌شود) و «هنوز آنلاین» داخل محدوده.
      */
     fun schedulePeriodic(ctx: Context) {
+        // The corporate network may reach the portal without Android validating Internet access.
+        // UPDATE also removes legacy constraints from installations upgraded in place.
         val feature = PeriodicWorkRequestBuilder<FeatureWorker>(15, TimeUnit.MINUTES)
-            .setConstraints(network)
             .build()
-        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("feature-refresh", ExistingPeriodicWorkPolicy.KEEP, feature)
+        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("feature-refresh", ExistingPeriodicWorkPolicy.UPDATE, feature)
         val request = PeriodicWorkRequestBuilder<SyncWorker>(24, TimeUnit.HOURS)
             .setConstraints(network)
             .build()
         WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("daily-sync", ExistingPeriodicWorkPolicy.KEEP, request)
         val watch = PeriodicWorkRequestBuilder<WatchWorker>(15, TimeUnit.MINUTES)
-            .setConstraints(network)
             .build()
-        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("watch", ExistingPeriodicWorkPolicy.KEEP, watch)
+        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("watch", ExistingPeriodicWorkPolicy.UPDATE, watch)
     }
 
     /** Both background checks and the setup screen use the same fetch/cache/master-toggle path. */
@@ -167,12 +165,11 @@ object Work {
     /** قابلیت در پرتال خاموش شد: وضعیت ذخیره و محدوده‌ها/مراقبت شبکه برداشته می‌شوند. */
     suspend fun featureTurnedOff(ctx: Context) = applyFeatureSettings(ctx, FeatureSettings(enabled = false))
 
-    /** یک‌بار، به‌محض آنلاین بودن: وضعیت اگر عوض شده (WatchWorker بدون انتظار ۱۵ دقیقه). */
+    /** یک‌بار، با اتصال مستقیم به پرتال: وضعیت اگر عوض شده (WatchWorker بدون انتظار ۱۵ دقیقه). */
     fun reportStatusSoon(ctx: Context) {
         if (!Prefs.featureEnabled(ctx)) return
         val request = OneTimeWorkRequestBuilder<WatchWorker>()
             .setInputData(workDataOf("alive" to false))
-            .setConstraints(network)
             .build()
         WorkManager.getInstance(ctx).enqueueUniqueWork("watch-now", ExistingWorkPolicy.KEEP, request)
     }
@@ -183,7 +180,11 @@ object Work {
         val status = DeviceState.statusJson(ctx)
         val text = status.toString()
         if (!force && text == Prefs.lastStatusSent(ctx)) return
-        Api.status(token, status)
+        val reply = Api.status(token, status)
+        if (status.optBoolean("notifications") && Prefs.deviceToken(ctx) == token) NativeInbox.linked()
+        reply.optJSONArray("previous_event_owners")?.let {
+            if (Prefs.reclaimEvents(ctx, token, it)) uploadNow(ctx)
+        }
         if (Prefs.deviceToken(ctx) == token) Prefs.setLastStatusSent(ctx, text)
     }
 
@@ -216,7 +217,7 @@ class UploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             // ثبت خودکار تردد بی‌اعلان است؛ فقط تأییدهای سرور برای پیش‌برد صف استفاده می‌شوند.
             val sent = (0 until queue.length()).map { queue.getJSONObject(it).getString("id") }.toSet()
             if (done.isEmpty() || !sent.containsAll(done)) return@withContext Result.retry()
-            Prefs.removeEvents(applicationContext, done)
+            Prefs.removeEvents(applicationContext, done, session)
             if (done.isNotEmpty() && Prefs.queue(applicationContext, session).length() > 0) Work.uploadNow(applicationContext)
             Result.success()
         } catch (e: ApiException) {
@@ -248,13 +249,13 @@ class UploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             try {
                 val ack = Api.events(ctx, token, JSONArray().put(event)).optJSONArray("results")
                 if (ack?.optJSONObject(0)?.optString("id") != id) return Result.retry()
-                Prefs.removeEvents(ctx, setOf(id))
+                Prefs.removeEvents(ctx, setOf(id), session)
             } catch (e: ApiException) {
                 // فقط وقتی خودِ سرور پرتال رویداد را نامعتبر دانست (400/422) کنار گذاشته می‌شود؛ هر پاسخ دیگر (پروکسی، فایروال،
                 // محدودیت تعداد، 5xx) یعنی بعداً دوباره — ورود/خروج نباید با یک خطای گذرا برای همیشه پاک شود
                 if (e.code != 400 && e.code != 422) return Result.retry()
                 Diag.report(ctx, "UploadWorker.drop", e, "رویداد ${event.optString("transition")} رد شد: ${e.message}")
-                Prefs.removeEvents(ctx, setOf(id))
+                Prefs.removeEvents(ctx, setOf(id), session)
             } catch (e: IOException) {
                 return Result.retry()
             } catch (e: CancellationException) {
@@ -452,7 +453,7 @@ class OnlineUploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
 }
 
 /**
- * هر ۱۵ دقیقه وقتی گوشی آنلاین است: (۱) وضعیت دسترسی‌ها اگر عوض شده به سرور (پشتیبان قفل دسترسی‌ها در پرتال)،
+ * تقریباً هر ۱۵ دقیقه در صورت اجازهٔ سیستم: (۱) وضعیت دسترسی‌ها اگر عوض شده به سرور (پشتیبان قفل دسترسی‌ها در پرتال)،
  * (۲) اگر داخل محدوده‌ی سایت است، «هنوز آنلاین» (alive) برای «آنلاین در محیط کار».
  */
 class WatchWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {

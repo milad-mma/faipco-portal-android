@@ -8,7 +8,7 @@ val requireLocationOnEntry: Boolean =
 fun entryRequirement(name: String, fallback: Boolean): Boolean =
     (project.findProperty(name) as String?)?.toBooleanStrict() ?: fallback
 // نسخه انتشار مستقل از شمارنده اجرای GitHub Actions است.
-val releaseCode: Int = (System.getenv("FAIPCO_VERSION_CODE") ?: "10010").toInt()
+val releaseCode: Int = (System.getenv("FAIPCO_VERSION_CODE") ?: "10012").toInt()
 val releaseName: String = (System.getenv("FAIPCO_VERSION_NAME") ?: "1.0.10")
 
 android {

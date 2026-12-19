@@ -60,7 +60,7 @@ class SetupActivity : AppCompatActivity() {
     private lateinit var screen: SetupScreen
     private var pairing = false
     private var pairError: String? = null
-    private data class AccountSnapshot(val connected: Boolean, val heldEvents: Int)
+    private data class AccountSnapshot(val connected: Boolean)
     private var accountSnapshot: AccountSnapshot? = null
     private var accountRefresh: Job? = null
 
@@ -224,7 +224,7 @@ class SetupActivity : AppCompatActivity() {
                 try {
                     if (!Prefs.featureEnabled(applicationContext)) null else {
                         val session = Prefs.session(applicationContext)
-                        AccountSnapshot(session != null, Prefs.heldEventCount(applicationContext, session))
+                        AccountSnapshot(session != null)
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -390,7 +390,6 @@ class SetupActivity : AppCompatActivity() {
         val enabled = Prefs.featureEnabled(this)
         val missing = nextMissing()
         val models = Step.values().filter { it != Step.ACCOUNT && (applicable(it) || (enabled && it == Step.KEEP_PERMISSIONS)) }.map(::rowModel)
-        val held = accountSnapshot?.heldEvents ?: 0
         screen.render(SetupScreenState(
             summary = when {
                 initialNotificationRequest -> "اجازهٔ اعلان‌های پرتال"
@@ -424,7 +423,7 @@ class SetupActivity : AppCompatActivity() {
                 missing != null -> "برای ادامه، دسترسی مشخص‌شده را بررسی کنید."
                 else -> "دسترسی‌های اختیاری مانع ورود به پرتال نیستند."
             },
-            warning = if (held > 0) "$held رویداد ارسال‌نشده از اتصال قبلی در این گوشی نگهداری شده و برای حساب فعلی ارسال نمی‌شود؛ با پشتیبانی هماهنگ کنید." else null,
+            warning = null,
             locationDisclosure = enabled,
         ))
     }
